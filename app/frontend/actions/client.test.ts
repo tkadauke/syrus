@@ -188,7 +188,10 @@ it("retires a confirmation even when the next lookup returns the same cached cho
 })
 
 it("keeps dedicated menus scoped to their enabled owner even when another provider matches", async () => {
-  const { client, search, context } = setup({ commands: () => [fixtureCommand({ target: "global" })] }, { local: { owner: "action_library.loans", failed: vi.fn() } })
+  const { client, search, context } = setup(
+    { commands: () => [fixtureCommand({ target: "global" })] },
+    { local: { owner: "action_library.loans", failed: vi.fn() } }
+  )
   const remove = registerActions("author", "works", { default: { source: "browser", commands: () => [fixtureCommand({ target: "global" })] } })!
   onTestFinished(remove)
   context.update({ ...scope, plugins: ["author", "action_library"] })
@@ -196,4 +199,36 @@ it("keeps dedicated menus scoped to their enabled owner even when another provid
   expect(await client.search("", new AbortController().signal, { include: (id) => id === "author.works" })).toEqual([])
   context.update({ ...scope, plugins: ["author"] })
   expect(await search()).toEqual([])
+})
+
+it("reports partial discovery while keeping healthy commands usable", async () => {
+  const remove = registerActions("action_library", "offline", async () => {
+    throw new Error("offline")
+  })!
+  onTestFinished(remove)
+  const { client, signal } = setup()
+  const onIncomplete = vi.fn()
+  const [row] = await client.search("renew", signal, { onIncomplete })
+  expect(onIncomplete).toHaveBeenCalled()
+  expect(await client.prepare(row)?.execute(true)).toMatchObject({ status: "completed" })
+
+  const scopedFailure = vi.fn()
+  const [available] = await client.search("renew", signal, { include: (id) => id === "action_library.loans", onIncomplete: scopedFailure })
+  expect(available.label).toBe("Renew loan")
+  expect(scopedFailure).not.toHaveBeenCalled()
+})
+
+it("uses each provider's revision of the same current record for discovery and review", async () => {
+  const { context, client, search } = setup()
+  const remove = registerActions("action_library", "admin", {
+    default: { source: "server", commands: () => [fixtureCommand()] }
+  })!
+  onTestFinished(remove)
+  context.publish({ current: { ...book, revisions: { "action_library.admin": "with-dependencies" } } })
+  const admin = { ...book, revision: "with-dependencies" }
+  vi.mocked(postJson).mockResolvedValue({ rows: [{ key: "renew" }] })
+  const rows = await search()
+  expect(vi.mocked(postJson).mock.calls[0][1]).toMatchObject({ provider: "action_library.admin", current: admin })
+  expect(client.prepare(rows.find((row) => row.id === "action_library.admin.renew")!)?.targets).toEqual([admin])
+  expect(client.prepare(rows.find((row) => row.id === "action_library.loans.renew")!)?.targets).toEqual([book])
 })

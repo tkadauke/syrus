@@ -18,7 +18,7 @@ const current = { type: "theme", id: "7", revision: "r7" }
 const membership = { type: "membership", id: "4/12", revision: "v/member", label: "Design · Pat · Member → Owner" }
 
 function setup(props: ComponentProps<typeof PersonalActions>, choice?: Choice) {
-  const harness = actionHarness({ source: "browser", commands: () => [] })
+  const harness = actionHarness("core.personal")
   onTestFinished(harness.dispose)
   const cache = new QueryClient()
   let store!: ActionContext

@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { expect, it, onTestFinished, vi } from "vitest"
 import { ActionScope, useActionContext } from "../actions/ActionScope"
+import { registerActions } from "../actions/providers"
 import { actionHarness, scope } from "../actions/testing"
 import { reportActions } from "./reportActions"
 
@@ -48,6 +49,8 @@ it("wraps through a long picker and returns to the filtered search before dismis
   const harness = actionHarness(provider)
   onTestFinished(harness.dispose)
   const run = vi.fn()
+  const unrelated = vi.fn(() => [])
+  onTestFinished(registerActions("action_library", "other", { default: { source: "browser", commands: unrelated } })!)
   const options = Array.from({ length: 35 }, (_, i) => ({ id: String(i), label: "Loan " + i, run }))
   render(
     <MemoryRouter>
@@ -68,6 +71,7 @@ it("wraps through a long picker and returns to the filtered search before dismis
   )
   fireEvent.click(screen.getByRole("button", { name: /Reports/ }))
   const search = await screen.findByRole("searchbox")
+  expect(unrelated).not.toHaveBeenCalled()
   fireEvent.change(search, { target: { value: "export" } })
   fireEvent.keyDown(search, { key: "ArrowDown" })
   fireEvent.keyDown(search, { key: "Enter" })

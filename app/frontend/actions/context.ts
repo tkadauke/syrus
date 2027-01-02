@@ -36,8 +36,13 @@ export class ActionContext {
     }
   }
 
-  snapshot(): Context {
+  snapshot(owner?: string): Context {
     const fields: Published = Object.assign({}, ...this.publishers.values())
+    // A provider can bind the same record to additional state, such as Job dependencies.
+    if (fields.current?.revisions) {
+      const { revisions, ...target } = fields.current
+      fields.current = { ...target, revision: (owner && revisions[owner]) ?? target.revision }
+    }
     return structuredClone({ ...fields, ...this.scope, account: this.active ? this.scope.account : 0, selection: fields.selection ?? [] })
   }
 

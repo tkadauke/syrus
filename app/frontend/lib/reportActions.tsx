@@ -99,7 +99,7 @@ export function reportActions(plugin: string, key: string, source: Provider["sou
       }
     }, [revision, items, id, store])
     useActionPublisher({ focus: { type, id, revision } })
-    return <ReportMenu store={store} owner={plugin + "." + key + "."} focus={{ type, id, revision }} items={items} title={title} error={error} />
+    return <ReportMenu store={store} owner={plugin + "." + key} focus={{ type, id, revision }} items={items} title={title} error={error} />
   }
   return { provider, Panel }
 }
@@ -177,9 +177,9 @@ function ReportMenu({
     setFailed(false)
     setBusy(true)
     setVisible(true)
-    const found = await active.search(items.every((item) => item.group === items[0].group) ? items[0].group : "", new AbortController().signal)
+    const found = await active.search("", new AbortController().signal, { include: (id) => id === owner })
     if (client.current !== active) return
-    setRows(found.filter((row) => row.id.startsWith(owner)))
+    setRows(found)
     setBusy(false)
   }
   async function lookup(row: Row, query: string) {

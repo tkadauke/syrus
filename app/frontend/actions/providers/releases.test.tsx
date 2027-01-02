@@ -11,7 +11,7 @@ afterEach(() => vi.restoreAllMocks())
 
 const choice = { type: "build", id: "27", revision: "v2", label: "27 linux" }
 function harness(keys: string[], disabled: string | null = null) {
-  const actions = actionHarness(provider)
+  const actions = actionHarness("core.releases")
   onTestFinished(actions.dispose)
   const writes: { path: string; body: unknown }[] = []
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {

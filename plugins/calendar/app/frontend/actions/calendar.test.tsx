@@ -52,7 +52,7 @@ function setup() {
     dispose?.()
   })
   async function run(id: number) {
-    const rows = await client.search("", new AbortController().signal)
+    const rows = await client.search("", new AbortController().signal, { include: (id) => id === "action_library.calendar" })
     expect(rows.flatMap((row) => row.inventory)).toEqual([549, 550, 551, 552])
     await act(async () => {
       await client.prepare(rows.find((row) => row.inventory.includes(id))!)!.execute()
