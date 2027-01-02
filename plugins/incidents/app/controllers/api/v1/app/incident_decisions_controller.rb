@@ -125,7 +125,7 @@ module Api
           incident_id, pairs = Syrus::Host::McpTools.private_card_reference(params[:chat_id], "incidents.graphs", params[:token])
           raise ActiveRecord::RecordNotFound unless incident_id
 
-          incident = ::Incidents::Policy.new(@human).find!(incident_id)
+          incident = ::Incidents::Policy.new(@user).find!(incident_id)
           roots = ::Incidents::TimelineEntry.where(incident: incident).where.not(body: nil).select(:id)
           visible = ::Incidents::GraphSnapshot.where(timeline_entry_id: roots)
           links = visible.where([ :timeline_entry_id, :version ] => pairs).pluck(:timeline_entry_id, :version) unless pairs.empty?
