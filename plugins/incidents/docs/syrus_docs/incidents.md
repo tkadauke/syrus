@@ -356,18 +356,43 @@ Choose a time column with ISO timestamps such as `2026-01-01T09:30:00+01:00`.
 Times display in UTC. Leave cells blank for gaps. Use up to 2,000 data rows,
 2–20 columns and 500 KB. Select up to six numeric series, give them distinct
 names and choose a shared unit. Headers can declare units in brackets, such
-as `Read [ms]`. Choose a line or step plot, enter a title and Markdown caption,
+as `Read [ms]`. Choose a line, step, bar or scatter plot, enter a title and Markdown caption,
 and identify the source. Corrections keep your choices for matching headers.
 Rescale values that exceed ±9,007,199,254,740,991 or round to zero, and
 adjust the unit accordingly.
 
 Check the preview before choosing **Add graph**. Syrus saves the selected
 observations as version 1 and records the import on the timeline. The original
-file stays on your device. Incident readers can inspect values by pointing at
-the plot or focusing it and using the arrow keys. Expand the graph for a
-larger view or choose a 5, 15 or 30 minute window around the highest visible
-value. Choose **Full range** to reset the view. Choose **Download CSV** to export the
-displayed version, including hidden series and points outside the zoom window.
+file stays on your device.
+
+Point at the chart, tap it or focus it and use the left and right arrow keys.
+Home and End jump to the first and last visible observations. The tooltip
+shows only values recorded at that instant. Toggle series in the legend.
+At least one stays visible. **Data table** lists every timestamp in UTC,
+including hidden series. A dash marks an explicit gap and N/A means that
+series had no sample at that time.
+
+Expand the graph or choose a 5, 15 or 30 minute window around its highest
+visible value. **Sync time ranges** gives all displayed graphs the same
+window, centered where possible on the peak of the graph you zoomed.
+**Full range** resets zoom. These controls affect only your view.
+
+**Download CSV** exports the displayed version at full resolution, including
+hidden series and points outside the zoom window. The time header includes
+the shared unit. Blank cells preserve gaps. Syrus recognizes N/A and removes
+the protective apostrophe on formula-like names when you reimport this file.
+
+Under **Markers and intervals**, enter an event or deployment label and an
+ISO timestamp with a time zone. Add a later end time to shade an interval.
+You can include impact milestones as they stand when you save. A dotted
+marker labeled **Awaiting a decision** shows a proposed time. Only a confirmed
+end closes the shaded impact interval. Expand the marker list for exact times
+and labels. Each version retains its markers when viewed or restored.
+
+Choose **Pin below Impact on the overview** to show the graph on Response.
+Clear the checkbox in **Edit** to unpin it. Saving these settings publishes
+a version and records it in Timeline. In Evidence, **Show impact** opens
+the impact details, and **Decisions** opens the requests.
 
 Use **Edit** to change the title, caption, source, series names, unit or plot.
 Changing the unit relabels values without converting them. **Add series from CSV**
@@ -391,7 +416,10 @@ to get the current audience and graph IDs. Supply `graph` and optionally
 write access can call `publish_incident_graph` with that audience, a fresh
 `idempotency_key` and `expected_version` (zero for creation). For updates,
 include the graph `id` and use its latest version. Send the complete title,
-caption, source, plot, unit and series, with each point expressed as
+caption, source, plot, unit and series. Optional `pinned` and `impact` booleans
+control placement and milestone capture. Supply up to 20 `markers` with
+`kind` (`event` or `deployment`), `label`, RFC 3339 `at` and optional `end`.
+Omitted display options carry forward on edit. Express each point as
 `[UTC milliseconds, value]` or a null value for a gap. To archive or restore,
 send `archive: true` or `restore_version` instead of the graph contents.
 Reuse the key only for an identical retry. After a conflict, read the latest

@@ -29,6 +29,44 @@ RSpec.describe "Incident evidence graphs", type: :request do
     response.parsed_body
   end
 
+  it "pins only the current revision and restores its original pending and recorded markers" do
+    incident.update!(intake: { started_at: "1970-01-01T00:00:01Z" })
+    proposal = Incidents::DecisionRequest.create!(incident:, action: "resolve", proposal: { impact_ended_at: "1970-01-01T00:00:03Z" },
+      revision: "one", rationale: "Recovered", evidence: "Metrics", idempotency_key: "request")
+    marker = { kind: "deployment", at: "1970-01-01T01:00:01+01:00", end: "1970-01-01T00:00:02Z", label: "Rollout" }
+    publish(plot: "bar", pinned: true, markers: [ marker ])
+    first = response.parsed_body
+    expect(first.fetch("markers").sole).to include("at" => "1970-01-01T00:00:01.000Z", "label" => "Rollout")
+    expect(first.fetch("milestones")).to contain_exactly(
+      { "kind" => "started_at", "at" => "1970-01-01T00:00:01Z" },
+      { "kind" => "impact_ended_at", "at" => "1970-01-01T00:00:03Z", "pending" => true })
+    id = first.fetch("id")
+    Incidents::DecisionEvent.create!(decision_request: proposal, terminal: true, outcome: "accepted",
+      actor_kind: "human", user_id: user.id, result_incident_id: incident.id)
+    publish(id:, expected_version: 1, idempotency_key: "unpin", pinned: false, plot: "scatter", markers: [])
+    expect(response.parsed_body.fetch("milestones")).to contain_exactly(
+      { "kind" => "started_at", "at" => "1970-01-01T00:00:01Z", "end" => "1970-01-01T00:00:03Z" },
+      { "kind" => "impact_ended_at", "at" => "1970-01-01T00:00:03Z" })
+    expect(response.parsed_body).to include("version" => 2, "plot" => "scatter")
+    get path, params: { pinned: 1 }
+    expect(response.parsed_body.fetch("graphs")).to be_empty
+    publish(id:, expected_version: 2, idempotency_key: "restore", restore_version: 1)
+    get path, params: { pinned: 1 }
+    expect(response.parsed_body.fetch("graphs").sole).to include(first.slice("markers", "milestones", "plot").merge("version" => 3))
+    get path, params: { graph: id }
+    expect(response.parsed_body.fetch("history").pluck("version")).to eq([ 3, 2, 1 ])
+  end
+
+  it "rejects invented milestone kinds, invalid intervals and malformed settings" do
+    marker = { kind: "event", at: "2026-01-01T00:00:00Z", label: "Failover" }
+    [ { pinned: "yes" }, { impact: 1 }, { markers: [ marker.merge(kind: "started_at") ] },
+      { markers: [ marker.merge(end: marker[:at]) ] }, { markers: [ marker.merge(at: "12:00") ] } ].each do |fields|
+      publish(**fields)
+      expect(response.status).to eq(422)
+    end
+    expect(page.fetch("graphs")).to be_empty
+  end
+
   it "attributes delegated changes to the run and prevents agent redaction" do
     publish
     id = response.parsed_body.fetch("id")

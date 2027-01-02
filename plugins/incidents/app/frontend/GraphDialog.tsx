@@ -1,5 +1,7 @@
 import { useMemo, useRef, useState } from "react"
 import { GraphModal, PublishError, usePublish, type Access } from "./GraphHistory"
+import { MarkerEditor } from "./GraphMarkers"
+import { validMarker, type Marker } from "./graphData"
 import type { Graph } from "./Graphs"
 import { Button } from "@app/components/Button"
 import { Card } from "@app/components/Card"
@@ -37,6 +39,9 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
   const [caption, setCaption] = useState(graph?.caption ?? "")
   const [source, setSource] = useState(graph?.source ?? "")
   const [unit, setUnit] = useState(graph?.unit ?? "ms")
+  const [pinned, setPinned] = useState(graph?.pinned ?? false)
+  const [impact, setImpact] = useState(graph?.impact ?? true)
+  const [markers, setMarkers] = useState<Marker[]>(graph?.markers ?? [])
   const [plot, setPlot] = useState<Plot>(graph?.plot ?? "line")
   const table = data && "columns" in data ? data : undefined
   const result = useMemo(() => (table ? preview(table, unit.trim()) : undefined), [table, unit])
@@ -69,6 +74,9 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
       caption,
       source: source.trim() || t("graph.local"),
       plot,
+      pinned,
+      impact,
+      markers: markers.map(({ kind, label, at, end }) => ({ kind, label, at: new Date(at).toISOString(), end: end ? new Date(end).toISOString() : undefined })),
       unit: unit.trim(),
       series,
       sample: demo
@@ -199,6 +207,8 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
                       <Select value={plot} onChange={(e) => setPlot(e.target.value as Plot)}>
                         <option value="line">{t("graph.line")}</option>
                         <option value="step">{t("graph.step")}</option>
+                        <option value="bar">{t("graph.bar")}</option>
+                        <option value="scatter">{t("graph.scatter")}</option>
                       </Select>
                     </label>
                   </div>
@@ -245,7 +255,7 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
                 </div>
                 {series && table ? (
                   <Card role="group" aria-label={t("graph.preview")}>
-                    <GraphPlot series={series} plot={plot} label={t("graph.preview")} />
+                    <GraphPlot markers={markers.filter(validMarker)} series={series} plot={plot} label={t("graph.preview")} />
                     <p className="mt-2 text-xs text-text-secondary">
                       {t("graph.rows", { count: table.rows.length })} · {unit} · UTC
                     </p>
@@ -272,6 +282,11 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
               <span>{t("graph.source")}</span>
               <Input maxLength={300} value={source} placeholder={t("graph.origin")} onChange={(e) => setSource(e.target.value)} />
             </label>
+            <label className="flex items-center gap-2 text-xs">
+              <Checkbox checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+              {t("graph.pin")}
+            </label>
+            <MarkerEditor markers={markers} change={setMarkers} impact={impact} toggle={setImpact} />
             {graph && (
               <>
                 <label className="block space-y-1 text-xs font-semibold">
@@ -292,6 +307,8 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
                           <Select value={plot} onChange={(e) => setPlot(e.target.value as Plot)}>
                             <option value="line">{t("graph.line")}</option>
                             <option value="step">{t("graph.step")}</option>
+                            <option value="bar">{t("graph.bar")}</option>
+                            <option value="scatter">{t("graph.scatter")}</option>
                           </Select>
                         </label>
                       </div>
@@ -343,7 +360,11 @@ export function GraphDialog({ graph, ...access }: Access & { graph?: Graph }) {
         >
           {t("cancel")}
         </Button>
-        <Button size="sm" disabled={disabled || !series || demo || !unit.trim() || !title.trim() || !caption.trim()} onClick={submit}>
+        <Button
+          size="sm"
+          disabled={disabled || !markers.every(validMarker) || !series || demo || !unit.trim() || !title.trim() || !caption.trim()}
+          onClick={submit}
+        >
           {graph ? t(importing ? "graph.saveNew" : "graph.save", { version: graph.version + 1 }) : t("graph.add")}
         </Button>
       </footer>
