@@ -587,6 +587,7 @@ class ChatSession < ApplicationRecord
       draft = message.draft_content
       {
         id: message.id,
+        action_revision: message.updated_at.utc.iso8601(6),
         text: draft.text,
         attachments: draft.attachments,
         created_at: message.created_at&.iso8601,
@@ -603,6 +604,7 @@ class ChatSession < ApplicationRecord
       draft = item.draft_content
       {
         id: item.id,
+        action_revision: item.updated_at.utc.iso8601(6),
         content: draft.text,
         text: draft.text,
         attachments: draft.attachments,

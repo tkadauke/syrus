@@ -1,3 +1,4 @@
+import { Modal } from "@app/components/Modal"
 import { PluginBacklinks } from "@app/components/PluginBacklinks"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react"
@@ -186,11 +187,12 @@ export function DesignDocsSurface({
     setSelectedId(initialDesignDocId || null)
   }, [initialDesignDocId, mode])
 
+  const selectedMarkdown = mode === "index" && typeof location.state?.selectedMarkdown === "string" ? location.state.selectedMarkdown : ""
   const createMutation = useMutation({
-    mutationFn: () =>
+    mutationFn: (draft?: { title: string; markdown: string }) =>
       createDesignDoc({
-        title: t("new_doc_title"),
-        markdown: t("new_doc_markdown"),
+        title: draft?.title ?? t("new_doc_title"),
+        markdown: draft?.markdown ?? t("new_doc_markdown"),
         visibility: "private",
         state: "draft",
         origin_chat_session_id: chatId,
@@ -201,13 +203,52 @@ export function DesignDocsSurface({
       void queryClient.invalidateQueries({ queryKey: ["design_docs"] })
       setNotice(t("notice_created"))
       if (mode === "chat") setSelectedId(payload.design_doc.id)
-      else navigate(docPath(payload.design_doc.id))
+      else navigate(docPath(payload.design_doc.id), { replace: !!selectedMarkdown })
     },
     onError: (error) => setNotice(errorMessage(error, t("error_create")))
   })
 
   const content = (
     <>
+      {selectedMarkdown && (
+        <Modal
+          open
+          label={t("create_selection")}
+          onClose={() => {
+            if (!createMutation.isPending) navigate(-1)
+          }}
+        >
+          <form
+            key={location.key}
+            className="space-y-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              const data = new FormData(event.currentTarget)
+              createMutation.mutate({ title: String(data.get("title")), markdown: String(data.get("markdown")) })
+            }}
+          >
+            <h2 className="font-semibold">{t("create_selection")}</h2>
+            <Input aria-label={t("aria_title_input")} name="title" defaultValue={t("new_doc_title")} required />
+            <textarea
+              className="w-full rounded border border-border bg-surface p-2"
+              rows={8}
+              name="markdown"
+              aria-label={t("markdown_editor")}
+              defaultValue={selectedMarkdown}
+              required
+            />
+            {createMutation.isError && <p role="alert">{errorMessage(createMutation.error, t("error_create"))}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="secondary" disabled={createMutation.isPending} onClick={() => navigate(-1)}>
+                {t("cancel_selection")}
+              </Button>
+              <Button type="submit" disabled={createMutation.isPending}>
+                {t("new_doc")}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {showPageHeader ? (
         <header className={`flex flex-wrap items-center justify-between gap-3 ${mode === "index" ? "max-md:px-4 max-md:pt-4" : ""}`}>
           <div>

@@ -18,6 +18,7 @@ module Api
         include ChatGoalActions
         include ChatMessageParams
         include ChatSessionLifecycle
+        include ChatActionRevisions
         include ChatLockErrors
         include ChatProposalOutcomeNotice
         include ChatIngressIdempotency

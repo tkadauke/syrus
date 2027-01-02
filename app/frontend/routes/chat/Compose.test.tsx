@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { actionHarness } from "../../actions/testing"
+import * as actionScope from "../../actions/ActionScope"
+import * as api from "../../api/client"
+import { act, within, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { useState } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { onTestFinished, beforeEach, describe, expect, it, vi } from "vitest"
 import { updateChatRepository, uploadChatAttachment, type ChatPayload, type ChatPendingAction, type ChatPendingActionGroup } from "../../api/chats"
 import * as walkthroughRecorder from "../../components/WalkthroughRecorder"
 import { reportHandledError } from "../../lib/handledErrorReporting"
@@ -11,7 +14,7 @@ import { Compose, PendingActionCarousel } from "./Compose"
 import { getDraftAttachments, setDraftAttachments } from "./attachmentDraftStore"
 
 vi.mock("../../components/ImageAnnotationModal", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../components/ImageAnnotationModal")>(),
+  ...(await importOriginal<typeof import("../../components/ImageAnnotationModal")>()),
   ImageAnnotationModal: ({
     onDone,
     onExportError,
@@ -60,7 +63,7 @@ vi.mock("../../components/ImageAnnotationModal", async (importOriginal) => ({
 }))
 
 vi.mock("../../lib/handledErrorReporting", async (importOriginal) => ({
-  ...await importOriginal<typeof import("../../lib/handledErrorReporting")>(),
+  ...(await importOriginal<typeof import("../../lib/handledErrorReporting")>()),
   reportHandledError: vi.fn(() => true)
 }))
 
@@ -627,5 +630,58 @@ describe("Compose mention autocomplete", () => {
 
     expect(await screen.findByRole("textbox")).toHaveValue("Ask @maya ")
     expect(requests).toContainEqual({ path: expect.stringContaining("/chats/1/agents/7"), method: "POST" })
+  })
+})
+
+describe("Composer Actions", () => {
+  it("focuses, opens the native picker and preserves a draft on schedule and queue cancellation", async () => {
+    const harness = actionHarness({ source: "browser", commands: () => [] })
+    onTestFinished(harness.dispose)
+    const store = vi.spyOn(actionScope, "useActionContext").mockReturnValue(harness.context)
+    onTestFinished(() => store.mockRestore())
+    const requests = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "queue" }, { key: "schedule" }, { key: "addNote" }] })
+    onTestFinished(() => requests.mockRestore())
+    const pick = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {})
+    onTestFinished(() => pick.mockRestore())
+    renderCompose()
+    async function prepare(id: number) {
+      const row = (await harness.search()).find((r) => r.inventory.includes(id))
+      if (!row) throw new Error("Missing composer action " + id)
+      return harness.client.prepare(row)!
+    }
+    const field = screen.getByRole("textbox")
+    await (await prepare(72)).execute()
+    expect(document.activeElement).toBe(field)
+    await (await prepare(73)).execute()
+    expect(pick.mock.instances).toContain(screen.getByLabelText("Chat attachments"))
+    expect((await harness.search()).flatMap((row) => row.inventory)).not.toContain(74)
+    fireEvent.change(field, { target: { value: "First draft" } })
+    const stale = await prepare(75)
+    fireEvent.change(field, { target: { value: "Keep my draft" } })
+    expect(await stale.execute()).toBeUndefined()
+    for (const id of [75, 76, 79]) {
+      const action = await prepare(id)
+      await act(async () => {
+        await action.execute()
+      })
+      const modal = screen.getByRole("dialog")
+      if (id === 75) expect(modal).toHaveTextContent("Keep my draft")
+      if (id === 76) expect(within(modal).getByDisplayValue("Keep my draft")).toBeInTheDocument()
+      fireEvent.click(within(modal).getByText("Cancel"))
+      expect(field).toHaveValue("Keep my draft")
+    }
+    const queue = await prepare(75)
+    await act(async () => {
+      await queue.execute()
+    })
+    requests.mockResolvedValueOnce(makePayload())
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Queue message" }))
+    await waitFor(() =>
+      expect(requests.mock.calls).toContainEqual([
+        "/api/v1/app/chats/1/queued_messages",
+        expect.objectContaining({ chat_message: expect.objectContaining({ text: "Keep my draft" }) })
+      ])
+    )
+    expect(field).toHaveValue("")
   })
 })

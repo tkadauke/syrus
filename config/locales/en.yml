@@ -899,6 +899,7 @@ en:
         authorization_item_decided: "Permission decision recorded."
       unarchive: "unarchive"
       errors:
+        stale_action: "This item changed. Review it again before continuing."
         shared_read_only: "Shared chats are read-only."
         unknown_user_id: "Unknown user id."
         before_id_required: "before_id is required."

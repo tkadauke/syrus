@@ -1,3 +1,4 @@
+import { useSelectedTextActions } from "../actions/selectedText"
 import { CarouselControls } from "../components/CarouselControls"
 import { PUBLILIUS_SYRUS_QUOTES } from "./appChromeV2/quotes"
 import {
@@ -307,6 +308,7 @@ function writeMaintenanceSidebarState({ collapsed, taskKeys }: { collapsed: bool
 }
 
 export function AppChromeV2({ children, initialBootstrap }: { children?: ReactNode; initialBootstrap: BootstrapPayload | null }) {
+  useSelectedTextActions()
   const location = useLocation()
   const navigate = useNavigate()
   const queryClient = useQueryClient()

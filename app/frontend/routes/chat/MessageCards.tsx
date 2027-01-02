@@ -1,3 +1,6 @@
+import { AttachmentTarget } from "../../actions/attachmentActions"
+import { ActionForm } from "./ActionForm"
+import { useMessageActions } from "./messageActions"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { memo, useRef, useState } from "react"
 import type { ComponentProps, ReactNode } from "react"
@@ -113,6 +116,9 @@ export const ChatMessage = memo(function ChatMessage({
   const [sourcePreview, setSourcePreview] = useState<WorkspaceFileLink | null>(null)
   const [htmlPreview, setHtmlPreview] = useState<ChatHtmlLink | null>(null)
   const messageMenu = useLongPressMenu(!readOnly && !!item.text)
+  const actions = useMessageActions(item, payload, queryKey, prefix, readOnly)
+  const targetProps = { ...messageMenu.targetProps, ...actions.target }
+  const actionForm = actions.form && <ActionForm spec={actions.form} close={actions.close} />
 
   function handleMarkdownLink(href: string, event: MouseEvent<HTMLAnchorElement>) {
     const html = resolveChatHtmlLink(href, payload)
@@ -137,7 +143,8 @@ export const ChatMessage = memo(function ChatMessage({
 
   if (item.role === "user") {
     return (
-      <article className={`group/message relative flex justify-end pt-6${entranceClass}`} id={`chat_message_${item.id}`} {...messageMenu.targetProps}>
+      <article className={`group/message relative flex justify-end pt-6${entranceClass}`} id={`chat_message_${item.id}`} {...targetProps}>
+        {actionForm}
         <span className="absolute -top-4" id={`message-${item.id}`} />
         {readOnly ? null : <MessageActions item={item} payload={payload} queryKey={queryKey} onNotice={onNotice} menu={messageMenu} />}
         <div className="max-w-[min(42rem,85%)] space-y-2">
@@ -175,7 +182,8 @@ export const ChatMessage = memo(function ChatMessage({
     const appearance = payload.agent_appearance
     const appearanceColor = appearance ? accentRamp(appearance.accent_hex) : null
     return (
-      <SharedMessageRenderer animateClass={entranceClass} id={`chat_message_${item.id}`} readOnly={readOnly} targetProps={messageMenu.targetProps}>
+      <SharedMessageRenderer animateClass={entranceClass} id={`chat_message_${item.id}`} readOnly={readOnly} targetProps={targetProps}>
+        {actionForm}
         <span className="absolute -top-4" id={`message-${item.id}`} />
         {readOnly ? null : <MessageActions item={item} payload={payload} queryKey={queryKey} onNotice={onNotice} menu={messageMenu} />}
         <div
@@ -591,15 +599,16 @@ export function MessageImageAttachments({ attachments, align = "start" }: { atta
         {images.map((attachment, index) => {
           const src = attachmentDataUrl(attachment)
           return (
-            <button
-              aria-label={`Open ${attachment.name || "image attachment"}`}
-              className="min-h-12 min-w-12 max-h-[10rem] max-w-[16rem] overflow-hidden rounded border border-gray-200 bg-white p-0 shadow-sm transition hover:border-brand/30 focus:outline-none focus:ring-2 focus:ring-brand dark:border-gray-700 dark:bg-gray-900"
-              key={`${attachment.name}-${index}`}
-              onClick={() => setLightboxImageIndex(index)}
-              type="button"
-            >
-              <img alt={attachment.name || "Image attachment"} className="max-h-[10rem] min-h-12 min-w-12 max-w-[16rem] object-contain" src={src} />
-            </button>
+            <AttachmentTarget key={attachment.url} file={attachment} preview={() => setLightboxImageIndex(index)}>
+              <button
+                aria-label={`Open ${attachment.name || "image attachment"}`}
+                className="min-h-12 min-w-12 max-h-[10rem] max-w-[16rem] overflow-hidden rounded border border-gray-200 bg-white p-0 shadow-sm transition hover:border-brand/30 focus:outline-none focus:ring-2 focus:ring-brand dark:border-gray-700 dark:bg-gray-900"
+                onClick={() => setLightboxImageIndex(index)}
+                type="button"
+              >
+                <img alt={attachment.name || "Image attachment"} className="max-h-[10rem] min-h-12 min-w-12 max-w-[16rem] object-contain" src={src} />
+              </button>
+            </AttachmentTarget>
           )
         })}
       </div>
@@ -631,17 +640,18 @@ export function MessageFileAttachments({ attachments, align = "start" }: { attac
 
   return (
     <div className={`flex flex-wrap gap-2 ${align === "end" ? "justify-end" : "justify-start"}`}>
-      {files.map((attachment, index) => (
-        <a
-          className="inline-flex max-w-[16rem] items-center gap-1.5 truncate rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
-          download={attachment.name || "attachment"}
-          href={attachment.url}
-          key={`${attachment.name}-${index}`}
-          title={attachment.name}
-        >
-          <span aria-hidden="true">📎</span>
-          <span className="truncate">{attachment.name || "attachment"}</span>
-        </a>
+      {files.map((attachment) => (
+        <AttachmentTarget key={attachment.url} file={attachment}>
+          <a
+            className="inline-flex max-w-[16rem] items-center gap-1.5 truncate rounded border border-gray-200 bg-white px-2 py-1 text-xs text-gray-600 shadow-sm dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+            download={attachment.name || "attachment"}
+            href={attachment.url}
+            title={attachment.name}
+          >
+            <span aria-hidden="true">📎</span>
+            <span className="truncate">{attachment.name || "attachment"}</span>
+          </a>
+        </AttachmentTarget>
       ))}
     </div>
   )

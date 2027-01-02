@@ -193,7 +193,12 @@ module ChatSessionLifecycle
   end
 
   def branch_chat_messages!(source_chat, branched_chat)
-    rows = source_chat.active_messages.order(:created_at, :id).map do |message|
+    messages = source_chat.active_messages.order(:created_at, :id)
+    if params.key?(:through_message_id)
+      cutoff = messages.find_by!(id: Integer(params[:through_message_id], exception: false))
+      messages = messages.where("created_at < ? OR (created_at = ? AND id <= ?)", cutoff.created_at, cutoff.created_at, cutoff.id)
+    end
+    rows = messages.map do |message|
       message.attributes.slice(
         "role",
         "content",

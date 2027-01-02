@@ -53,12 +53,13 @@ export function DirectJobNewRoute() {
 
       {form.isPending ? <PanelMessage>{t("direct_job_loading")}</PanelMessage> : null}
       {form.isError ? <PanelMessage tone="error">{errorMessage(form.error, t("direct_job_load_error"))}</PanelMessage> : null}
-      {form.isSuccess ? <DirectJobForm key={location.search} payload={form.data} prefix={prefix} /> : null}
+      {form.isSuccess ? <DirectJobForm key={location.key} payload={form.data} prefix={prefix} /> : null}
     </main>
   )
 }
 
 function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; prefix: string }) {
+  const prompt = useLocation().state?.actionPrompt
   const navigate = useNavigate()
   const { t } = useT("jobs")
   const { confirm, dialog } = useConfirm()
@@ -69,7 +70,7 @@ function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; pre
   const promptEditRef = useRef(0)
   const [notice, setNotice] = useState<string | null>(null)
   const [files, setFiles] = useState<File[]>([])
-  const [values, setValues] = useState<DirectJobFormState>(() => initialValues(payload))
+  const [values, setValues] = useState<DirectJobFormState>(() => ({ ...initialValues(payload), ...(typeof prompt === "string" ? { prompt } : {}) }))
   const [appliedTemplate, setAppliedTemplate] = useState<DirectJobPromptTemplate | null>(null)
   const providerRoutingOptions = payload.provider_routing_options || EMPTY_PROVIDER_ROUTING_OPTIONS
   const selectedRepository = useMemo(
@@ -353,6 +354,14 @@ function DirectJobForm({ payload, prefix }: { payload: DirectJobFormPayload; pre
         </Button>
         <Link
           className="text-sm text-gray-600 underline hover:no-underline dark:text-gray-400 dark:hover:text-gray-200"
+          onClick={
+            typeof prompt === "string"
+              ? (event) => {
+                  event.preventDefault()
+                  navigate(-1)
+                }
+              : undefined
+          }
           to={withRoutePrefix(payload.dashboard_jobs_path, prefix)}
         >
           {t("cancel")}

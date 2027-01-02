@@ -839,6 +839,7 @@ de:
         authorization_item_decided: "Berechtigungsentscheidung gespeichert."
       unarchive: "aus dem Archiv holen"
       errors:
+        stale_action: "Der Eintrag wurde geändert. Prüfe ihn erneut, bevor du fortfährst."
         shared_read_only: "Geteilte Chats sind schreibgeschützt."
         unknown_user_id: "Unbekannte Benutzer-ID."
         before_id_required: "before_id ist erforderlich."

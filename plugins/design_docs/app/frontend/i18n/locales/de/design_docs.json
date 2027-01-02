@@ -1,4 +1,6 @@
 {
+  "create_selection": "Designdokument aus Auswahl erstellen",
+  "cancel_selection": "Abbrechen",
   "smart_folder_design_docs_mine": "Meine Dokumente",
   "smart_folder_design_docs_review_requested": "Review angefordert",
   "smart_folder_design_docs_open_comments": "Offene Kommentare",

@@ -1,3 +1,4 @@
+import { useAttachmentActions } from "../../actions/attachmentActions"
 import { RelativeTimestamp } from "../../components/RelativeTimestamp"
 import { formatRelativeDate } from "../../lib/relativeTime"
 import { useQuery } from "@tanstack/react-query"
@@ -730,6 +731,16 @@ export function AttachmentCard({ attachment }: { attachment: JobAttachment }) {
   const imagePreviewable = !!attachment.file_path && isImageContentType(attachment.content_type)
   const textPreviewable = !!attachment.content_path && isPreviewableTextContentType(attachment.content_type)
   const previewable = imagePreviewable || textPreviewable
+  const target = useAttachmentActions(
+    {
+      id: attachment.id,
+      name: attachment.filename || "",
+      url: attachment.file_path || "",
+      mime_type: attachment.content_type || "",
+      size: attachment.byte_size ?? undefined
+    },
+    previewable ? () => setPreviewOpen(true) : undefined
+  )
 
   const fileContent = useQuery({
     queryKey: ["job_attachment_content", attachment.content_path],
@@ -738,7 +749,7 @@ export function AttachmentCard({ attachment }: { attachment: JobAttachment }) {
   })
 
   return (
-    <article className={surfaceClasses("panel", "sm", "text-sm")}>
+    <article {...target} className={surfaceClasses("panel", "sm", "text-sm")}>
       <div className="font-medium text-text-primary">
         {previewable ? (
           <button className="text-left hover:underline" onClick={() => setPreviewOpen(true)} type="button">

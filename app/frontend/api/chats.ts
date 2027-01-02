@@ -767,6 +767,7 @@ export type ChatAgentQuestion = {
 export type ChatAgentQuestionAnswer = string | string[]
 
 export type ChatQueuedMessage = {
+  action_revision?: string
   id: number
   text: string
   attachments?: ChatDraftAttachment[]
@@ -776,6 +777,7 @@ export type ChatQueuedMessage = {
 }
 
 export type ChatScratchpadItem = {
+  action_revision?: string
   id: number
   content: string
   text?: string
@@ -1760,8 +1762,8 @@ export function unarchiveChat(id: number | string) {
   return patchJson<{ chat: ChatNavRecord }>(`/api/v1/app/chats/${id}/unarchive`)
 }
 
-export function branchChat(path: string) {
-  return postJson<ChatBranchPayload>(path)
+export function branchChat(path: string, throughMessageId?: number) {
+  return postJson<ChatBranchPayload>(path, throughMessageId == null ? undefined : { through_message_id: throughMessageId })
 }
 
 export function shareChat(path: string) {
@@ -1809,8 +1811,8 @@ export function deleteScratchpadItem(path: string) {
   return deleteJson<ChatPayload>(path)
 }
 
-export function reorderScratchpadItems(chatId: string | number, ids: number[]) {
-  return patchJson<ChatPayload>(`/api/v1/app/chats/${chatId}/scratchpad_items/reorder`, { ids })
+export function reorderScratchpadItems(chatId: string | number, ids: number[], previousOrder?: number[]) {
+  return patchJson<ChatPayload>(`/api/v1/app/chats/${chatId}/scratchpad_items/reorder`, { ids, previous_order: previousOrder })
 }
 
 export function stopChat(path: string) {

@@ -1568,6 +1568,17 @@ zone. Paused, fired, and otherwise unscheduled tasks show **No upcoming run**.
 
 ## Chats
 
+Focus a message or attachment before opening Actions. You can copy a link
+to the message, quote it in your draft, or branch the conversation through
+that message. Later replies stay in the original chat. To reuse a file in
+a new chat, choose **Use in new chat** and review the attachment before sending.
+
+Select text to start a quoted draft, ask for an explanation, or prefill a
+new Job. Search and Design Docs also accept selections when enabled.
+Composer actions use the current draft. Queuing sends immediately if the
+agent is idle. When editing or removing a queued message or scratchpad
+item, choose the item first.
+
 Chat tool cards show Job and Epic status as recorded in the result. A successful
 action can leave a Job in a failed state. Older results that say only **Closed**
 stay neutral. **Merged** requires a recorded merge outcome. The Epic list

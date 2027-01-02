@@ -1,3 +1,5 @@
+import { useComposerActions } from "./composerActions"
+import { ActionForm } from "./ActionForm"
 import type {
   ChatComposeAttachment,
   ChatSystemAction,
@@ -170,6 +172,7 @@ import { ScheduleMessageModal } from "./ScheduleMessageModal"
 import { PendingActionCard, PendingActionGroupCard } from "./ProposalCards"
 
 type SubmittedChatDraft = {
+  enqueue?: boolean
   messageText: string
   composerText: string
   attachments: ChatComposeAttachment[]
@@ -678,11 +681,12 @@ export function Compose({
     return true
   }
 
-  function sendComposerDraft(composerText: string, messageText = slashCommandPrompt(composerText, slashCommandContext)) {
+  function sendComposerDraft(composerText: string, messageText = slashCommandPrompt(composerText, slashCommandContext), enqueue = false) {
     const previousAttempt = getInFlightComposerDraft(chatId)
     const retryingPreviousAttempt =
       previousAttempt?.composerText === composerText && JSON.stringify(previousAttempt.attachments) === JSON.stringify(attachments)
     const draft = {
+      enqueue,
       messageText,
       composerText,
       attachments,
@@ -703,7 +707,7 @@ export function Compose({
 
   const send = useMutation({
     mutationFn: (draft: SubmittedChatDraft) =>
-      agentActive
+      agentActive || draft.enqueue
         ? enqueueChatMessage(appendSearch(payload.paths.app_enqueue_message_path, search), draft.messageText, draft.attachments, draft.clientIdempotencyKey)
         : sendChatMessage(
             appendSearch(payload.paths.app_message_path, search),
@@ -2326,8 +2330,50 @@ export function Compose({
     firstControl?.focus()
   }, [attachmentPopoverOpen])
 
+  const actions = useComposerActions(payload, queryKey, {
+    focus: () => textareaRef.current?.focus(),
+    attach: () => fileInputRef.current?.click(),
+    dictate: dictation.available
+      ? { run: () => void dictation.start(), disabled: ["idle", "error"].includes(dictation.phase) ? undefined : t("actions.busy") }
+      : undefined,
+    busy:
+      send.isPending ||
+      systemAction.isPending ||
+      systemCommandAction.isPending ||
+      runShellCommand.isPending ||
+      scheduleMessage.isPending ||
+      !!pendingConfirmation,
+    files: attachments.map((file) => file.id),
+    draft: [text, ...attachments.map((a) => a.name)].join("\n"),
+    queue:
+      text.trim() || attachments.length
+        ? {
+            run: () => sendComposerDraft(text, text, true),
+            disabled:
+              attachmentError ||
+              (walkthrough || bangCommandModeActive || findSlashCommand(text, slashCommandContext)
+                ? t("actions.plainDraft")
+                : attachmentValidationMessage(attachments) || undefined)
+          }
+        : undefined,
+    schedule: () => setScheduleModal({ time: "", body: text }),
+    insert: (quote) => {
+      const field = textareaRef.current
+      const at = field?.selectionEnd ?? text.length
+      const inserted = (at && text[at - 1] !== "\n" ? "\n" : "") + quote
+      updateText(text.slice(0, at) + inserted + text.slice(at))
+      requestAnimationFrame(() => {
+        field?.focus()
+        field?.setSelectionRange(at + inserted.length, at + inserted.length)
+      })
+    },
+    shell: shellCommand,
+    updateShell: setShellCommand
+  })
+
   return (
     <>
+      {actions.form && <ActionForm spec={actions.form} close={actions.close} />}
       {recorder.state.phase === "recording" && nativeRecorderHud && annotationIdleKind === "accessibility" ? (
         // The floating native HUD only fits the terse hint; the actionable
         // System Settings guidance renders here in the page — the ONLY way a
@@ -2793,6 +2839,7 @@ export function Compose({
                         ? t("ask_repository")
                         : t("ask_anything")
               }
+              onFocus={actions.clearFocus}
               ref={textareaRef}
               required={attachments.length === 0 && walkthrough?.status !== "ready"}
               rows={1}

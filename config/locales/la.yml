@@ -839,6 +839,7 @@ la:
         authorization_item_decided: "Iudicium permissionis servatum est."
       unarchive: "ex archivo restituere"
       errors:
+        stale_action: "Hoc elementum mutatum est. Iterum inspice antequam pergas."
         shared_read_only: "Chat communicata solum legi possunt."
         unknown_user_id: "ID usoris ignota."
         before_id_required: "before_id requiritur."
