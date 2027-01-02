@@ -27,7 +27,7 @@ module Steps
         fail_with!(:stack_base_rebase_conflict, "stack_base_agent_rebase: no recorded stack-base conflict to resolve")
       end
 
-      parent_ref = conflict.fetch("parent_ref")
+      parent_ref = replay_ref(conflict.fetch("parent_ref"))
       abort_rebase_if_present(git)
       live = fetch_live_parent!(git, parent_ref)
       prepared = prepared_sha(conflict)
@@ -78,6 +78,17 @@ module Steps
     end
 
     def live_ref(parent_ref) = "refs/remotes/origin/#{parent_ref}"
+
+    # The parent can land between pr_open's handover and this step. Landing
+    # deletes its branch and puts its commits on the default branch, so the
+    # work replays there instead of onto a ref that no longer exists.
+    def replay_ref(recorded)
+      parents = Job.where(repository_id: job.repository_id, branch_name: recorded).to_a
+      return recorded if parents.empty? || parents.any?(&:open?)
+
+      log("stack_base_agent_rebase: parent branch #{recorded} has landed; replaying onto #{repository.default_branch}")
+      repository.default_branch
+    end
 
     def fetch_live_parent!(git, parent_ref)
       authenticated_git("git_stack_base_rebase_fetch", git: git) do |push_url|

@@ -164,6 +164,25 @@ RSpec.describe Steps::StackBaseAgentRebase, :ci_only do
       .to include("sha" => live, "superseded_shas" => [ @prepared ])
   end
 
+  it "replays onto the default branch when the parent landed and its branch is gone" do
+    record_conflict!(restack_parent!("main edit\n"))
+    # The parent lands: its commits reach main and its branch is deleted.
+    sh(parent_clone, "push", "-q", "origin", "parent:main")
+    sh(parent_clone, "push", "-q", "origin", ":refs/heads/#{parent_ref}")
+    main = sh(parent_clone, "rev-parse", "parent")
+    Factories.job_record(repository: job.repository, user: job.user, branch_name: parent_ref).tap { |parent| parent.update_columns(state: "closed") }
+    expect(handler).to receive(:run_agent) do
+      File.write(child.join("shared.txt"), "main edit\nchild edit\n")
+      sh(child, "add", "shared.txt")
+      sh(child, "rebase", "--continue")
+    end
+
+    handler.call
+
+    expect(sh(child, "merge-base", "--is-ancestor", main, "HEAD")).to eq("")
+    expect(workflow.reload.artifact(StackBaseFreshness::PREPARED_ARTIFACT)).to include("ref" => "main", "sha" => main)
+  end
+
   it "refuses to run without a recorded conflict" do
     expect { handler.call }.to raise_error(Steps::Base::StepFailed) do |error|
       expect(error.problem.code).to eq("stack_base_rebase_conflict")

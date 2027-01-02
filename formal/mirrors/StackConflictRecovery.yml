@@ -34,7 +34,7 @@ models:
   - path: app/services/steps/stack_base_agent_rebase.rb
     owner: StackBaseAgentRebase
     method: call
-    sha: bffae553d8e43d6d
+    sha: 46abce43f074e6f6
   - path: app/services/steps/pr_open.rb
     owner: PrOpen
     method: restore_stack_base_repair_head!
