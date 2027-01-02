@@ -20,7 +20,14 @@ import { inventory } from "../../routes/jobDetail/jobActions"
 const writeText = vi.fn()
 const calls: { path: string; method: string; body: Record<string, unknown> }[] = []
 const keys = Object.values(inventory).flatMap((group) => Object.keys(group))
-const preview: PreviewEnvironmentRecord = { id: 91, state: "running", url: "https://demo.example.com/app", expires_at: null, error_message: null, error_reason: null }
+const preview: PreviewEnvironmentRecord = {
+  id: 91,
+  state: "running",
+  url: "https://demo.example.com/app",
+  expires_at: null,
+  error_message: null,
+  error_reason: null
+}
 const warning = { id: "15", label: "Review failed", type: "warning", revision: "v3" }
 const source = jobSourcePayload({ withFile: true })
 const draft = {
