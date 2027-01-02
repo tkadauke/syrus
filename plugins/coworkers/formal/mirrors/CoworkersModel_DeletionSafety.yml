@@ -33,11 +33,11 @@ models:
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: ensure_idle!
-    sha: 2c7c18d60d5feb37
+    sha: 73b2b0c9389a4604
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
-    method: running_background_work
-    sha: a0da933d994959e8
+    method: self.blockers_by_id
+    sha: f93c3097eaea79de
   - path: app/services/coworkers/branch_lifecycle.rb
     owner: BranchLifecycle
     method: archive_chats!
