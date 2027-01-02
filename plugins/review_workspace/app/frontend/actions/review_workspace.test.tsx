@@ -44,7 +44,7 @@ const jobs = [42, 43, 44].map((id) => ({
 
 afterEach(() => vi.restoreAllMocks())
 
-async function setup(empty = false, rejectSave = false) {
+async function setup(empty = false, rejectSave = false, delays: { patch?: Promise<void>; settings?: Promise<void> } = {}) {
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const scroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView")
   Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() })
@@ -54,7 +54,20 @@ async function setup(empty = false, rejectSave = false) {
   })
   vi.spyOn(window, "fetch").mockImplementation(async (input, init) => {
     const path = new URL(String(input), location.origin).pathname
-    if (path.endsWith("/source_diff")) return jsonResponse({ job_id: 42, version, versions: [version], files: empty ? [] : files })
+    if (path.endsWith("/source_diff"))
+      return jsonResponse({
+        job_id: 42,
+        version,
+        versions: [version],
+        base_sha: "base",
+        head_sha: "head",
+        files: delays.patch ? [{ path: "one.txt", patch_bytes: 54 }] : empty ? [] : files
+      })
+    if (path.endsWith("/source_file_diff")) {
+      await delays.patch
+      return jsonResponse({ patch: files[0].patch })
+    }
+    if (path.endsWith("/review_diff_settings") && init?.method !== "PATCH") await delays.settings
     if (path.endsWith("/diff_review_versions")) return jsonResponse({ job_id: 42, versions: [version] })
     if (path.endsWith("/diff_review_comments")) return jsonResponse({ job_id: 42, comments: empty ? [] : comments })
     if (rejectSave && init?.method === "PATCH") return jsonResponse({}, 403)
@@ -209,4 +222,79 @@ it("rolls back 569 and shows the save error on denial", async () => {
   await run(569)
   expect(await screen.findByText("Could not save review settings.")).toBeVisible()
   expect(document.querySelector('[data-review-diff-view="unified"]')).toBeTruthy()
+})
+
+function delayResponse() {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { pending, release }
+}
+
+it.each([
+  [572, "first"],
+  [573, "second"]
+] as const)("%i waits for a delayed text patch and focuses %s", async (id, expected) => {
+  const patch = delayResponse()
+  const { run } = await setup(false, false, { patch: patch.pending })
+  await run(id)
+  expect(document.activeElement).not.toHaveAttribute("data-diff-file")
+  patch.release()
+  await waitFor(() => expect(document.activeElement).toHaveAttribute("data-diff-kind", "add"))
+  expect(document.activeElement).toHaveTextContent(expected)
+})
+
+it("569 waits for saved settings and restores them after a denied save", async () => {
+  const settings = delayResponse()
+  const { row, run } = await setup(false, true, { settings: settings.pending })
+  fireEvent.click(screen.getByText("Review controls"))
+  const toggle = screen.getByRole("button", { name: "Toggle split diff" })
+  expect(toggle).toBeDisabled()
+  expect((await row(569)).disabled).toBeTruthy()
+  settings.release()
+  await waitFor(() => expect(toggle).toBeEnabled())
+  await run(569)
+  expect(await screen.findByText("Could not save review settings.")).toBeVisible()
+  expect(document.querySelector('[data-review-diff-view="unified"]')).toBeTruthy()
+})
+
+it("565 and 566 work from the workspace without the palette and disappear when disabled", async () => {
+  const { disable } = await setup()
+  fireEvent.click(screen.getByRole("button", { name: "Previous pending review" }))
+  expect(screen.getByRole("heading", { name: "JOB-44" })).toBeVisible()
+  fireEvent.click(screen.getByRole("button", { name: "Next pending review" }))
+  expect(screen.getByRole("heading", { name: "JOB-42" })).toBeVisible()
+  disable()
+  expect(screen.queryByRole("button", { name: "Next pending review" })).toBeNull()
+})
+
+it("explains the single review and narrow screen blocks without hover", async () => {
+  vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("max-width"), addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  await setup(true)
+  expect(screen.getByText("No other pending reviews")).toBeVisible()
+  fireEvent.click(screen.getByText("Review controls"))
+  expect(screen.getByText("Split diff requires a wider screen")).toBeVisible()
+})
+
+it("cancels a pending reveal when a different revision replaces the same file", async () => {
+  const patch = delayResponse()
+  const { query, run } = await setup(false, false, { patch: patch.pending })
+  await run(572)
+  act(() => {
+    query.setQueryData(["jobs", "42", "review_source_diff"], {
+      job_id: 42,
+      version,
+      versions: [version],
+      base_sha: "base",
+      head_sha: "updated",
+      files: [{ path: "one.txt", patch: "@@ -0,0 +1 @@\n+replacement" }]
+    })
+  })
+  await screen.findByText("replacement")
+  await act(async () => patch.release())
+  expect(document.activeElement?.closest("[data-diff-file]")).toBeNull()
 })

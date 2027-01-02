@@ -491,10 +491,8 @@ export function ReviewableDiff({
   // the scroll happens once the file is actually part of the virtualized
   // range instead of being silently dropped.
   const pendingScrollTarget = useRef<string | null>(null)
-  const requested = useRef<FileDisclosure["reveal"]>()
   useEffect(() => {
-    requested.current = disclosure?.reveal
-    if (requested.current) pendingScrollTarget.current = requested.current.path
+    if (disclosure?.reveal) pendingScrollTarget.current = disclosure.reveal.path
   }, [disclosure?.reveal])
   useEffect(() => {
     if (selectedPath) pendingScrollTarget.current = selectedPath
@@ -514,12 +512,7 @@ export function ReviewableDiff({
       () => {
         if (scroll === "natural") {
           const file = containerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(target)}"]`)
-          if (file && requested.current?.path === target) {
-            requested.current.focus(file)
-            requested.current = undefined
-          } else {
-            file?.scrollIntoView({ block: "start" })
-          }
+          if (disclosure?.reveal?.path !== target) file?.scrollIntoView({ block: "start" })
         } else {
           virtualizer.scrollToIndex(index, { align: "start" })
         }
@@ -694,6 +687,7 @@ export function ReviewableDiff({
         <DiffFileSection
           annotations={annotationsForFile(annotations, file.path)}
           cache={fileCache.current}
+          containerRef={containerRef}
           disclosure={disclosure}
           comments={comments?.[file.path]}
           composingBody={composingBody}
@@ -1197,6 +1191,7 @@ type FileContextState = {
 // naturally scoped and reset (via the `key={file.path}` on the parent's
 // list) whenever the underlying file actually changes.
 function DiffFileSection({
+  containerRef,
   disclosure,
   annotations,
   cache,
@@ -1241,6 +1236,7 @@ function DiffFileSection({
 }: {
   annotations?: Record<string, LineAnnotation>
   cache: Map<string, FileCacheEntry>
+  containerRef: RefObject<HTMLDivElement | null>
   disclosure?: FileDisclosure
   comments?: Record<string, DiffReviewThread[]>
   composingBody?: string
@@ -1408,6 +1404,16 @@ function DiffFileSection({
     autoLoadedPatchSource.current = patchSource
     void loadFullDiff()
   }, [patchSource, shouldAutoLoadPatch])
+
+  // The file can mount before its rows. Only this section re-renders when
+  // the lazy patch settles, so finish navigation here after that commit.
+  const reveal = disclosure?.reveal
+  const waitingForPatch = patchLoadState === "loading" || (shouldAutoLoadPatch && effectiveFile.patch == null && patchLoadState === "idle")
+  useEffect(() => {
+    if (!reveal || reveal.path !== file.path || !selected || collapsed || waitingForPatch) return
+    const section = containerRef.current?.querySelector<HTMLElement>(`[data-diff-file="${CSS.escape(file.path)}"]`)
+    if (section) reveal.focus(section)
+  }, [reveal, file.path, selected, collapsed, waitingForPatch, containerRef])
 
   useEffect(() => {
     if (

@@ -138,33 +138,13 @@ export default function ReviewWorkspaceRoute() {
 
   return (
     <main aria-label={t("title")} className="fixed inset-0 z-50 flex h-dvh min-h-0 flex-col overflow-hidden bg-page text-text">
-      <QueueActions active={active} jobs={jobs} selectJob={selectJob} enabled={review.isSuccess} />
       <header className="flex h-16 shrink-0 items-center justify-between border-b border-border bg-surface px-4">
         <div className="flex min-w-0 items-center gap-3">
           <strong>{t("title")}</strong>
           <span className="text-sm text-text-secondary">{t("position", { current: jobs.indexOf(active) + 1, count: jobs.length })}</span>
         </div>
         <div className="flex items-center gap-1">
-          {jobs.length > 1 ? (
-            <>
-              <button
-                aria-label={t("previous_job")}
-                className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
-                onClick={() => selectJob(-1)}
-                type="button"
-              >
-                ↑
-              </button>
-              <button
-                aria-label={t("next_job")}
-                className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
-                onClick={() => selectJob(1)}
-                type="button"
-              >
-                ↓
-              </button>
-            </>
-          ) : null}
+          <QueueActions active={active} jobs={jobs} selectJob={selectJob} enabled={review.isSuccess} />
           <button
             aria-label={t("details")}
             className="min-h-11 min-w-11 rounded border border-border bg-surface px-2 text-sm lg:hidden"
