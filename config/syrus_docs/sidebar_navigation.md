@@ -5,6 +5,17 @@ Schedules, Team, plus pages contributed by enabled plugins). Each user can
 customize it; preferences are stored per user and only affect the sidebar, not
 routes.
 
+## Keyboard shortcut focus
+
+Press **?** to see the shortcuts available on the current screen. While
+the guide is open, page shortcuts stay inactive, including **/** and
+**Cmd/Ctrl+K** for sidebar search. Press **Esc** to close the guide.
+
+When you select text or type in an editor, ordinary shortcut keys leave
+your selection and typing alone. A focused list can use its own keys.
+If a row disappears during a refresh, moving focus to a filter keeps it
+there even if the row returns.
+
 ## Go to… dialog
 
 Press **G** or choose **Go to…** above **Search…** in the left sidebar to open

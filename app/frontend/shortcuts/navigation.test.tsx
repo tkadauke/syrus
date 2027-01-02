@@ -98,6 +98,7 @@ it("moves only a focused list, extends from its anchor and restores identity acr
   }
   const view = (ids: string[]) => (
     <ShortcutsProvider>
+      <input aria-label="Filter" />
       <List ids={ids} />
     </ShortcutsProvider>
   )
@@ -123,6 +124,15 @@ it("moves only a focused list, extends from its anchor and restores identity acr
   expect(screen.queryByText("Hints")).toBeNull()
   rerender(view(["C", "A", "B"]))
   expect(row("C")).toHaveFocus()
+  rerender(view(["A", "B"]))
+  rerender(view(["A", "B", "C"]))
+  expect(row("C")).toHaveFocus()
+  rerender(view(["A", "B"]))
+  const filter = screen.getByLabelText("Filter")
+  act(() => filter.focus())
+  rerender(view(["A", "B", "C"]))
+  expect(filter).toHaveFocus()
+  act(() => row("C").focus())
   unmount()
   render(view(["A", "C"]))
   expect(row("C")).toHaveFocus()
