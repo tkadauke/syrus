@@ -37,6 +37,7 @@ export type JobRepository = {
 }
 
 export type PendingFeedbackComment = {
+  review_action_revision?: string
   id: number
   github_handle: string | null
   attributed_to: "member" | "external"
@@ -97,6 +98,7 @@ export type JobRollbackReference = {
 }
 
 export type JobRecord = {
+  review_action_revision?: string
   id: number
   entity_revision?: number
   kind: string

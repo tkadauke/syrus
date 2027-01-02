@@ -1,3 +1,4 @@
+import { ReviewContext, useReviewFocus } from "../actions/review/context"
 import { routePrefix } from "../lib/routing"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { usePluginBacklinks } from "../components/PluginBacklinks"
@@ -292,18 +293,19 @@ export function JobDetailRoute() {
       {detail.isPending ? <PanelMessage>{t("loading")}</PanelMessage> : null}
       {detail.isError ? <PanelMessage tone="error">{errorMessage(detail.error, t("load_error"))}</PanelMessage> : null}
       {payload ? (
-        <JobDetailView
-          activeTab={activeTab}
-          initialDiff={initialDiff}
-          key={payload.job.id}
-          onSelectTab={selectTab}
-          payload={payload}
-          prefix={prefix}
-          queryKey={queryKey}
-          workflowsError={workflows.error}
-          workflowsLoading={(activeTab === "workflows" || activeTab === "timeline") && workflows.isPending}
-          workflowsQueryKey={workflowsQueryKey}
-        />
+        <ReviewContext job={payload.job} key={payload.job.id}>
+          <JobDetailView
+            activeTab={activeTab}
+            initialDiff={initialDiff}
+            onSelectTab={selectTab}
+            payload={payload}
+            prefix={prefix}
+            queryKey={queryKey}
+            workflowsError={workflows.error}
+            workflowsLoading={(activeTab === "workflows" || activeTab === "timeline") && workflows.isPending}
+            workflowsQueryKey={workflowsQueryKey}
+          />
+        </ReviewContext>
       ) : null}
     </Page.Root>
   )
@@ -1916,6 +1918,15 @@ function AuthorizationRequestsPanel({ requests, jobId }: { requests: NonNullable
   )
 }
 
+function FeedbackTarget({ comment, children }: { comment: PendingFeedbackComment; children: React.ReactNode }) {
+  const focus = useReviewFocus("feedback", comment.id, comment.review_action_revision)
+  return (
+    <div {...focus} className="rounded border border-amber-200 bg-white p-3 dark:border-amber-800/40 dark:bg-gray-900">
+      {children}
+    </div>
+  )
+}
+
 function PendingFeedbackPanel({ jobId, comments = [], canManage }: { jobId: number; comments?: PendingFeedbackComment[]; canManage: boolean }) {
   const { t } = useT("jobs")
   const queryClient = useQueryClient()
@@ -1992,7 +2003,7 @@ function PendingFeedbackPanel({ jobId, comments = [], canManage }: { jobId: numb
       ) : null}
       <div className="mt-3 space-y-3">
         {comments.map((comment) => (
-          <div className="rounded border border-amber-200 bg-white p-3 dark:border-amber-800/40 dark:bg-gray-900" key={comment.id}>
+          <FeedbackTarget key={comment.id} comment={comment}>
             <div className="flex flex-wrap items-center gap-2 text-xs text-amber-700 dark:text-amber-400">
               {comment.github_handle ? <span className="font-medium">@{comment.github_handle}</span> : null}
               <span className="capitalize">{comment.attributed_to}</span>
@@ -2070,7 +2081,7 @@ function PendingFeedbackPanel({ jobId, comments = [], canManage }: { jobId: numb
                 </button>
               </div>
             ) : null}
-          </div>
+          </FeedbackTarget>
         ))}
       </div>
     </section>

@@ -82,13 +82,23 @@ export function OutcomeOverrideAction({ jobId, stepId }: { jobId: number; stepId
   )
 }
 
-function OverrideForm({ candidate, jobId, onClose }: { candidate: WorkflowOutcomeOverrideCandidate; jobId: number; onClose?: () => void }) {
+export function OverrideForm({
+  candidate,
+  jobId,
+  onClose,
+  submit
+}: {
+  candidate: WorkflowOutcomeOverrideCandidate
+  jobId: number
+  onClose?: () => void
+  submit?: (reason: string) => Promise<unknown>
+}) {
   const { t } = useT("jobs")
   const id = useId()
   const [reason, setReason] = useState("")
   const client = useQueryClient()
   const mutation = useMutation({
-    mutationFn: () => createWorkflowOutcomeOverride(jobId, candidate.fingerprint_digest, reason.trim()),
+    mutationFn: () => (submit ? submit(reason.trim()) : createWorkflowOutcomeOverride(jobId, candidate.fingerprint_digest, reason.trim())),
     onSuccess: () => {
       onClose?.()
       void client.invalidateQueries({ queryKey: ["jobs", String(jobId)] })

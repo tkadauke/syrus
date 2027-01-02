@@ -388,6 +388,7 @@ module App
       {
         id: @job.id,
         entity_revision: @job.entity_revision,
+        review_action_revision: Actions::Review::PullRequest.new(@user, @job).revision,
         slug: @job.slug,
         kind: @job.kind,
         investigation: @job.investigation?,

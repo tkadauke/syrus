@@ -637,6 +637,7 @@ The workflow kernel hosts `workflow:judge`, `workflow:post_implementation`, and 
 - `Syrus::Host::Users` (since 0.1.16) — Queries users and reports the supported chat providers; credentials, preferences, and persistence are not promised. Supported members: `chat_providers`, `count`, `find`, `find_by`, `limit`, `order`, `user?`, `where`.
 - `Syrus::Host::ValidatesAgentProvider` (since 0.1.16) — Validates that a model's agent provider is configured; messages are not promised. Only the listed members are supported.
 - `Syrus::Host::VerdictSubmission` (since 0.1.16) — Submits a review verdict for a run; evidence storage is not promised. Only the listed members are supported. Supported members: `call!`.
+- `Syrus::Host::VisualActions` (since 0.1.16) — Lists eligible Job choices for manual visual workflows. Supported members: `targets`.
 - `Syrus::Host::VisualDiffSubmission` (since 0.1.16) — Coordinates deferred before/after visual comparisons. Only the listed members are supported. Supported members: `enqueue_deferred_for_visual_review`.
 - `Syrus::Host::VisualReviewEvidenceGuard` (since 0.1.16) — Validates visual review evidence. Only the listed members are supported. Supported members: `blocked_evidence_reason`, `validate_visual_diff_after_artifacts`.
 - `Syrus::Host::VisualReviewProjects` (since 0.1.16) — Resolves preview projects for a plugin-owned visual review step. Only the listed members are supported. Supported members: `call`, `configured_when_files_changed`.
@@ -696,4 +697,4 @@ Keep all plugin code, migrations, frontend assets, locales, and documentation in
 - Registering irreversible work in lifecycle hooks or assuming disable/uninstall removes owned data.
 - Adding chat MCP tools without an explicit tool-card rendering status.
 
-Size: 164852 bytes (UTF-8, including this line).
+Size: 164988 bytes (UTF-8, including this line).

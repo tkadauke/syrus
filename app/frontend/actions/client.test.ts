@@ -6,6 +6,13 @@ import { adapter, type Choice, type Provider } from "./types"
 
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
+// This suite exercises synthetic providers, including a browser-only catalog.
+// Auto-discovered product providers have independent server reads.
+vi.mock("./providers", async (original) => {
+  const actual = await original<typeof import("./providers")>()
+  return { ...actual, providers: (enabled: readonly string[]) => actual.providers(enabled).filter(({ id }) => !id.startsWith("core.")) }
+})
+
 beforeEach(() => {
   vi.mocked(postJson).mockReset()
 })
