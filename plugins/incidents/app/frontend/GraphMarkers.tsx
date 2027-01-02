@@ -94,3 +94,20 @@ export function useMarkers(items: (Marker | Milestone)[], { start, end }: Window
     })
     .sort((a, b) => a.stamp - b.stamp)
 }
+
+// Only visible labels reserve space. Split the gap when the final label
+// points left toward its neighbor, leaving both timestamps unobstructed.
+export function markerLabels(annotations: ReturnType<typeof useMarkers>, position: (stamp: number) => number) {
+  const selected: { marker: (typeof annotations)[number]; at: number }[] = []
+  for (const marker of annotations) {
+    const at = position(marker.stamp)
+    if (!selected.length || at - selected[selected.length - 1].at >= 25) selected.push({ marker, at })
+  }
+  return selected.map(({ marker, at }, i) => {
+    const previous = selected[i - 1],
+      next = selected[i + 1]
+    const right = at > 75
+    const space = right ? (previous ? (at - previous.at) / 2 : at) : next ? (next.at - at) / (next.at > 75 ? 2 : 1) : 100 - at
+    return { marker, style: { [right ? "right" : "left"]: (right ? 100 - at : at) + "%", maxWidth: `calc(${space}% - 4px)` } }
+  })
+}
