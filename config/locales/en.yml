@@ -1146,6 +1146,8 @@ en:
       deleted: "Tag deleted."
 
     epics:
+      action_blocked: "Check the Epic state (%{state}), claim, confirmed Jobs and dependencies."
+      action_stale: "The Epic or your access changed. Refresh and review your selection."
       created: "Epic created."
       updated: "Epic updated."
       archived_already: "Epic already archived."

@@ -8,6 +8,9 @@ module PendingActions
       epic = repair_action_epic
       progress!("Computing restack plan for #{epic.slug}...")
       plan = EpicRestackPlan.new(epic)
+      if payload["require_matching_plan"] && payload["plan"] != plan.to_h
+        raise ArgumentError, I18n.t("api.epics.action_stale")
+      end
       actions = plan.actions
       if actions.empty?
         progress!("No open child PR branches need restacking; no workflows were launched and no metadata was changed.")
