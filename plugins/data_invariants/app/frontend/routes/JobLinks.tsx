@@ -1,8 +1,8 @@
-import { useState } from "react"
+import { useContext, useState } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { Button, Notice, Section, Text } from "@app/components/ui"
 import { useT } from "@app/hooks/useT"
-import { root, useAction } from "./Editor"
+import { ActionCompletion, root, useAction } from "./Editor"
 
 type Proposal = { rule_id: number; violation_id: number; requested_outcome: string; repository: string; rendered_prompt: string; confirmation: string }
 type Observations = { completed_at: string | null; resolved_by_check_at: string | null; recurrence_observed_at: string | null }
@@ -16,9 +16,10 @@ type JobLink = {
 }
 export type JobPayload = { jobs?: JobLink[]; jobs_before?: number; filing?: Proposal }
 
-function FileJob({ proposal }: { proposal: Proposal }) {
+export function FileJob({ proposal, reviewing = false }: { proposal: Proposal; reviewing?: boolean }) {
   const { t } = useT("data_invariants")
-  const [review, setReview] = useState(false)
+  const complete = useContext(ActionCompletion)
+  const [review, setReview] = useState(reviewing)
   const action = useAction()
   const { rule_id, violation_id, confirmation, repository, requested_outcome } = proposal
   if (action.data?.status === "filed") return <Notice>{t("filed")}</Notice>
@@ -46,7 +47,7 @@ function FileJob({ proposal }: { proposal: Proposal }) {
         >
           {t("confirmJob")}
         </Button>
-        <Button variant="secondary" disabled={action.isPending} onClick={() => setReview(false)}>
+        <Button variant="secondary" disabled={action.isPending} onClick={() => (complete ? complete("cancelled") : setReview(false))}>
           {t("cancelJob")}
         </Button>
       </div>
