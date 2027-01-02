@@ -10,7 +10,7 @@ import account from "./account"
 afterEach(() => vi.restoreAllMocks())
 
 function setup() {
-  const harness = actionHarness({ source: "browser", commands: () => [] })
+  const harness = actionHarness("core.account")
   onTestFinished(harness.dispose)
   harness.context.update({ ...scope, route: "/credentials" })
   harness.context.publish({ focus: { type: "tour", id: "dashboard", revision: "1" } })

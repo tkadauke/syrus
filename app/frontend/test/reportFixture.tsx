@@ -32,7 +32,7 @@ export function reportFixture(plugin: string) {
     )
   }
   async function search() {
-    return (await client.search("", stop.signal)).filter((row) => row.id.startsWith(plugin + ".report."))
+    return client.search("", stop.signal, { include: (id) => id === plugin + ".report" })
   }
   async function inventory(ids: number[]) {
     expect((await search()).flatMap((row) => row.inventory).sort()).toEqual([...ids].sort())

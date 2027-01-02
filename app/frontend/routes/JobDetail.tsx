@@ -13,7 +13,6 @@ import type { FormEvent, ReactNode } from "react"
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useT } from "../hooks/useT"
-import { useAdminTarget } from "../actions/useAdminTarget"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { KeyValue } from "../components/KeyValue"
 import { PermissionRequestCard } from "../components/PermissionRequestCard"
@@ -265,7 +264,17 @@ export function JobDetailRoute() {
     : null
   const job = detail.data?.job
   const pageTitle = job ? (job.issue_title ? `${jobSlug(job.id)}: ${job.issue_title}` : jobSlug(job.id)) : id ? `JOB-${id}` : undefined
-  useAdminTarget("job", detail.isPlaceholderData ? undefined : job)
+  useActionPublisher({
+    current:
+      !detail.isPlaceholderData && job?.entity_revision != null
+        ? {
+            type: "job",
+            id: String(job.id),
+            revision: String(job.entity_revision),
+            revisions: job.action_revision ? { "core.administration": job.action_revision } : undefined
+          }
+        : undefined
+  })
   usePageTitle(pageTitle)
 
   // Slug refs are accepted by the API, but live events and the rest of the
@@ -434,9 +443,6 @@ export function JobDetailView({
   const [feedbackPanelOpen, setFeedbackPanelOpen] = useState(false)
   const [previewStopModal, setPreviewStopModal] = useState<{ onProceed: () => void } | null>(null)
   const showNotice = (message: string | null, tone: NoticeToastTone = "notice") => setNotice(message ? { message, tone } : null)
-  useActionPublisher(
-    payload.job.entity_revision == null ? {} : { current: { type: "job", id: String(payload.job.id), revision: String(payload.job.entity_revision) } }
-  )
   const command = useJobCommand(payload.job.id, queryKey, workflowsQueryKey, showNotice)
   const { confirm: confirmUnland, dialog: unlandDialog } = useConfirm()
   const bugReportTrigger = useBugReportTrigger()

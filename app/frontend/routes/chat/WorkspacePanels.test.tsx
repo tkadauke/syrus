@@ -265,7 +265,7 @@ describe("ChatSettingsDialog", () => {
   it("steps back from the recovery picker and dismisses only the active dialog", async () => {
     const onClose = vi.fn()
     const client = new QueryClient()
-    const bootstrap = { current_user: { id: 1, role: "user", admin: true, locale: "en" }, app: {} }
+    const bootstrap = { current_user: { id: 1, role: "user", admin: true, locale: "en" as const }, app: {} }
     client.setQueryData(["bootstrap"], bootstrap)
     const discovery = vi.spyOn(api, "postJson").mockResolvedValue({ rows: [{ key: "reenqueue_work" }] })
     try {

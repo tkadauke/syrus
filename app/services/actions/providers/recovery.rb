@@ -138,6 +138,7 @@ module Actions
         end
 
         def revision(record)
+          return AdminTargets.user.revision(record) if record.is_a?(User)
           return record.entity_revision.to_s if record.respond_to?(:entity_revision)
 
           record.cache_key_with_version.split("/").last

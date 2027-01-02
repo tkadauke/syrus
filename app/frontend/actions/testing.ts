@@ -27,8 +27,8 @@ export function fixtureCommand(overrides: Partial<StandardCommand> = {}): Standa
   }
 }
 
-export function actionHarness(provider: Provider, hooks: ConstructorParameters<typeof ActionClient>[1] = {}) {
-  const unregister = registerActions("action_library", "loans", { default: provider })
+export function actionHarness(provider: Provider | `core.${string}`, hooks: ConstructorParameters<typeof ActionClient>[1] = {}) {
+  const unregister = typeof provider === "string" ? undefined : registerActions("action_library", "loans", { default: provider })
   const context = new ActionContext(scope)
   context.publish({ current: book })
   const client = new ActionClient(context, hooks)
@@ -37,7 +37,7 @@ export function actionHarness(provider: Provider, hooks: ConstructorParameters<t
     context,
     client,
     signal,
-    search: (query = "") => client.search(query, signal),
+    search: (query = "") => client.search(query, signal, { include: (id) => (typeof provider === "string" ? id === provider : !id.startsWith("core.")) }),
     dispose() {
       client.dispose()
       unregister?.()

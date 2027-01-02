@@ -9,7 +9,7 @@ import { RecoveryActions } from "./RecoveryActions"
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
 
 function setup(admin = true) {
-  const bootstrap = { current_user: { id: 1, role: "user", admin, locale: "en" }, app: {} }
+  const bootstrap = { current_user: { id: 1, role: "user", admin, locale: "en" as const }, app: {} }
   const cache = new QueryClient()
   cache.setQueryData(["bootstrap"], bootstrap)
   const target = { type: "job", id: "17", revision: "8" }

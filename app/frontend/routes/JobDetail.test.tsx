@@ -1,3 +1,4 @@
+import { ActionScope, useActionContext } from "../actions/ActionScope"
 import { jsonResponse } from "../testSupport"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -3675,6 +3676,37 @@ describe("JobDetailView", () => {
 describe("JobDetailRoute", () => {
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it("publishes the Job revision for recovery and the dependency revision for administration", async () => {
+    const payload = jobPayload({ job: { ...baseJob(), entity_revision: 23, action_revision: "dependencies" } })
+    vi.spyOn(window, "fetch").mockImplementation(async () => jsonResponse(payload))
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })
+    const bootstrap = buildBootstrap(["job_detail"])
+    queryClient.setQueryData(["bootstrap"], bootstrap)
+    let read!: (owner: string) => unknown
+    function Probe() {
+      const store = useActionContext()!
+      read = (owner) => store.snapshot(owner).current
+      return null
+    }
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ShortcutsProvider>
+          <MemoryRouter initialEntries={["/jobs/1"]}>
+            <ActionScope bootstrap={bootstrap}>
+              <Probe />
+              <Routes>
+                <Route element={<JobDetailRoute />} path="/jobs/:id" />
+              </Routes>
+            </ActionScope>
+          </MemoryRouter>
+        </ShortcutsProvider>
+      </QueryClientProvider>
+    )
+    await screen.findByRole("heading", { name: "Details" })
+    expect(read("core.recovery")).toEqual({ type: "job", id: "1", revision: "23" })
+    expect(read("core.administration")).toEqual({ type: "job", id: "1", revision: "dependencies" })
   })
 
   it("merges the lazy Review payload without requiring workflow details", async () => {

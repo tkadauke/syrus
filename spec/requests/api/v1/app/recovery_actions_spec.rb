@@ -186,6 +186,19 @@ RSpec.describe "Recovery actions", type: :request do
     expect(evidence.reload).to have_attributes(repair_status: "transient", status: "rate_limited", repaired_by_user_id: user.id)
   end
 
+  it "accepts the admin user page revision for recovery until the user changes" do
+    subject_user = Factories.user
+    get "/api/v1/app/admin/users/#{subject_user.id}", as: :json
+    current = { type: "user", id: subject_user.id.to_s, revision: response.parsed_body.fetch("action_revision") }
+    fields[:provider] = "codex"
+    request_repair("wake_provider_admission", target: current)
+    expect(response).to have_http_status(:ok)
+
+    subject_user.update!(scheduling_paused: true)
+    request_repair("wake_provider_admission", target: current)
+    expect(response).to have_http_status(:conflict)
+  end
+
   it "scopes provider operations to the chosen user and requires positive evidence" do
     selected = read(:lookup, command: "clear_provider_circuit", query: user.id.to_s).sole
     fields[:provider] = "codex"

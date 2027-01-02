@@ -146,7 +146,7 @@ export class ActionClient {
             async (deadline) => {
               const module = await load()
               deadline.throwIfAborted()
-              const entries = await discover(id, module.default, structuredClone(context), deadline)
+              const entries = await discover(id, module.default, this.context.snapshot(id), deadline)
               return entries.filter(({ row }) => {
                 const text = [row.group, row.label, ...row.aliases].join(" ").toLocaleLowerCase()
                 return terms.every((term) => text.includes(term))
@@ -175,7 +175,7 @@ export class ActionClient {
     const entry = this.entries.get(row)
     if (!entry || row.disabled || row.target !== "explicit" || query.length > 256) return []
     const { provider, owner } = entry
-    const context = this.context.snapshot()
+    const context = this.context.snapshot(owner)
     const signal = AbortSignal.any([cancel, this.picker.signal])
     try {
       const rows = await bounded(
@@ -200,7 +200,7 @@ export class ActionClient {
   prepare(row: Row, input?: unknown, choice?: Choice) {
     const entry = this.entries.get(row)
     if (!entry || row.disabled || (row.target === "explicit" ? !choice || this.choices.get(choice) !== row : !!choice)) return
-    const context = this.context.snapshot()
+    const context = this.context.snapshot(entry.owner)
     const targets = targetsFor(entry.command, context, choice)
     const signal = this.epoch.signal
     const run = prepareWorkflow(entry.command, { id: row.id, context, targets, signal }, input)
@@ -210,7 +210,7 @@ export class ActionClient {
       targets: structuredClone(targets),
       execute: async (confirmed = false) => {
         if (this.busy || signal.aborted || (confirmation && !confirmed) || (choice && this.choices.get(choice) !== row)) return
-        if (entry.command.eligible(this.context.snapshot()) !== true) return
+        if (entry.command.eligible(this.context.snapshot(entry.owner)) !== true) return
         this.busy = true
         this.entries.delete(row)
         try {
