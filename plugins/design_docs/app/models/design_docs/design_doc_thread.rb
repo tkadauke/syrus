@@ -17,6 +17,13 @@ module DesignDocs
     validate :anchor_belongs_to_doc
     validate :resolved_metadata_matches_state
 
+    # Replies do not change the document revision or touch the thread. Bind
+    # resolution to the comments displayed with it, including same-time replies.
+    def action_revision(discussion = comments)
+      stamps = discussion.map { |comment| [ comment.id, comment.updated_at.utc.iso8601(6) ] }.sort
+      Digest::SHA256.hexdigest([ updated_at.utc.iso8601(6), stamps ].to_json)
+    end
+
     private
 
     def anchor_belongs_to_doc

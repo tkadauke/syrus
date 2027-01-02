@@ -670,7 +670,7 @@ function applyWriteDelta(doc: DesignDocDetail, payload: DesignDocWritePayload, c
   }
   return {
     ...doc,
-    ...canonical,
+    ...(payload.suggestion || payload.mode === "suggestion" ? {} : canonical),
     current_version_number: payload.version?.version_number ?? doc.current_version_number,
     sections: payload.sections ?? doc.sections,
     canonical_revision: payload.canonical_revision,
