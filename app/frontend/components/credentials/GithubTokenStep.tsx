@@ -112,20 +112,7 @@ export function GithubTokenStep({ onSaved, saveLabel, autoFocus = true }: { onSa
               value={token}
             />
           </label>
-          <label className="mt-4 block rounded border border-border bg-surface-raised p-3">
-            <span className="block text-xs font-medium text-text-primary">{t("github_token.repository_probe_label")}</span>
-            <Input
-              autoComplete="off"
-              className="mt-1 font-mono"
-              name="github_probe_repository"
-              onChange={(event) => setProbeRepository(event.target.value)}
-              placeholder="owner/repo"
-              spellCheck={false}
-              type="text"
-              value={probeRepository}
-            />
-            <span className="mt-1 block text-xs text-text-muted">{t("github_token.repository_probe_help")}</span>
-          </label>
+          <GithubProbeRepository value={probeRepository} onChange={setProbeRepository} />
           <TokenStatus test={test} />
         </li>
       </ol>
@@ -211,5 +198,25 @@ export function WarnIcon() {
         fillRule="evenodd"
       />
     </svg>
+  )
+}
+
+export function GithubProbeRepository({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const { t } = useT("settings")
+  return (
+    <label className="mt-4 block rounded border border-border bg-surface-raised p-3">
+      <span className="block text-xs font-medium text-text-primary">{t("github_token.repository_probe_label")}</span>
+      <Input
+        autoComplete="off"
+        className="mt-1 font-mono"
+        name="github_probe_repository"
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="owner/repo"
+        spellCheck={false}
+        type="text"
+        value={value}
+      />
+      <span className="mt-1 block text-xs text-text-muted">{t("github_token.repository_probe_help")}</span>
+    </label>
   )
 }

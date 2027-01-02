@@ -40,6 +40,8 @@ module Api
           end
         end
 
+        rescue_from Syrus::Host::Actions::Stale, with: -> { head :conflict }
+
         def clear_credential
           credential = params[:credential].to_s
           unless User::CLEARABLE_CREDENTIALS.key?(credential)
@@ -47,7 +49,11 @@ module Api
             return
           end
 
-          Current.user.clear_credential!(credential)
+          if params.key?(:action_account) || params.key?(:action_revision)
+            ::Actions::Providers::Account.clear!(params[:action_account], credential, params[:action_revision])
+          else
+            Current.user.clear_credential!(credential)
+          end
           refresh_affected_provider_availability([ credential ])
           render json: credential_state_payload(Current.user.reload).merge(
             message: I18n.t("api.credentials.cleared", label: credential_label(credential))
@@ -88,7 +94,13 @@ module Api
         # probe. 404s when nothing did -- the key belongs to a plugin that is
         # not installed or not enabled, so there is nothing to validate against.
         def test_gemini_key
-          probe = CredentialProbe.key_probe_for("gemini_api_key")
+          probe = if params.key?(:action_account)
+            return head :conflict unless params[:action_account].to_s == Current.user.id.to_s && !Current.delegated_repository_ids
+
+            ::Actions::Providers::Account.new(Current.user).gemini_probe
+          else
+            CredentialProbe.key_probe_for("gemini_api_key")
+          end
           return render_error("credential_probe_unavailable", I18n.t("api.credentials.gemini_probe_unavailable"), status: :not_found) unless probe
 
           result = probe.key(key: params[:gemini_api_key].to_s)
@@ -376,6 +388,7 @@ module Api
 
         def credentials_payload(user)
           credential_state_payload(user).merge(
+            credential_actions: ::Actions::Providers::Account.new(user).credential_actions,
             github_rate_limit: github_rate_limit_json(user),
             provider_availability: ::App::ProviderAvailability.all_for_user(user),
             sign_in_identities: user.sign_in_identities.order(:provider).as_json(only: %i[id provider subject email name groups created_at updated_at])

@@ -23,7 +23,7 @@ type Account = {
 }
 type Provider = { key: string; display_name: string; scopes: string[]; supports_read_only: boolean; authorization_kind: "oauth" | "personal_token" }
 type MemoryStore = { key: string; display_name: string; capabilities: string[] }
-type Payload = { accounts: Account[]; providers: Provider[]; memory_stores: MemoryStore[]; selected_memory_store: string | null }
+type Payload = { action_account: number; accounts: Account[]; providers: Provider[]; memory_stores: MemoryStore[]; selected_memory_store: string | null }
 
 export default function ConnectedAccountsSettings() {
   const { t } = useT("connected_accounts")
@@ -35,10 +35,24 @@ export default function ConnectedAccountsSettings() {
     queryFn: (): Promise<Payload> => getJson("/api/v1/app/connected_accounts/accounts")
   })
   const refresh = () => client.invalidateQueries({ queryKey: ["connected_accounts", "accounts"] })
+  const params = new URLSearchParams(window.location.search)
+  const action = params.get("action")
+  const target = params.get("target")
+  const manage = action === "edit" || action === "rotatePersonal"
+  const create = action === "connect" || action === "createPersonal"
+  const guard = manage ? { action_account: params.get("action_account"), action_revision: params.get("action_revision") } : {}
+  function saved({ account }: { account: Account }) {
+    if (manage && account.revision && String(account.id) === target) {
+      const url = new URL(window.location.href)
+      url.searchParams.set("action_revision", account.revision)
+      window.history.replaceState(window.history.state, "", url)
+    }
+    return refresh()
+  }
   const toggle = useMutation({
     mutationFn: ({ id, readOnly }: { id: number; readOnly: boolean }) =>
-      patchJson(`/api/v1/app/connected_accounts/accounts/${id}`, { account: { read_only: readOnly } }),
-    onSuccess: refresh
+      patchJson<{ account: Account }>(`/api/v1/app/connected_accounts/accounts/${id}`, { ...guard, account: { read_only: readOnly } }),
+    onSuccess: saved
   })
   const disconnect = useMutation({
     mutationFn: (id: number) => deleteJson(`/api/v1/app/connected_accounts/accounts/${id}`),
@@ -54,10 +68,10 @@ export default function ConnectedAccountsSettings() {
   })
   const rotateToken = useMutation({
     mutationFn: ({ id, token }: { id: number; token: string }) =>
-      patchJson(`/api/v1/app/connected_accounts/accounts/${id}/personal_token`, { account: { token } }),
-    onSuccess: (_data, values) => {
+      patchJson<{ account: Account }>(`/api/v1/app/connected_accounts/accounts/${id}/personal_token`, { ...guard, account: { token } }),
+    onSuccess: (data, values) => {
       setTokens((current) => ({ ...current, [`account-${values.id}`]: "" }))
-      refresh()
+      return saved(data)
     }
   })
   const selectMemoryStore = useMutation({
@@ -68,16 +82,13 @@ export default function ConnectedAccountsSettings() {
   const memoryStores = query.data?.memory_stores || []
   const selectedMemoryStore = query.data?.selected_memory_store || null
 
-  const params = new URLSearchParams(window.location.search)
-  const action = params.get("action")
-  const target = params.get("target")
-  const manage = action === "edit" || action === "rotatePersonal"
-  const create = action === "connect" || action === "createPersonal"
   const accounts = query.data?.accounts.filter(
     (account) =>
       !create &&
       (!manage ||
         (String(account.id) === target &&
+          account.revision === guard.action_revision &&
+          String(query.data?.action_account) === guard.action_account &&
           account.status !== "revoked" &&
           query.data?.providers.some(
             (provider) =>

@@ -6,6 +6,7 @@ import { patchJson, postJson } from "../api/client"
 import { clearCredential, testGeminiKey, testGithubToken, type CredentialsPayload } from "../api/credentials"
 import { fetchSidebarPluginPages } from "../api/sidebarPages"
 import { updateSidebarNavOrder } from "../api/sidebarNavOrder"
+import { GithubProbeRepository } from "../components/credentials/GithubTokenStep"
 import { Button } from "../components/Button"
 import { Input } from "../components/Input"
 import { Surface } from "../components/ui"
@@ -23,11 +24,15 @@ export function PreferenceActionForm() {
 function ZoneForm() {
   const { t } = useT("settings")
   const client = useQueryClient()
-  const [zone, setZone] = useState(Intl.DateTimeFormat().resolvedOptions().timeZone)
+  const bootstrap = useQuery({ queryKey: ["bootstrap"], queryFn: fetchBootstrap })
+  const [draft, setZone] = useState<string>()
+  const zone = draft ?? bootstrap.data?.time_zones?.user?.name ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const save = useMutation({
     mutationFn: () => patchJson("/api/v1/app/user_time_zone", { time_zone: zone, mode: "manual" }),
     onSuccess: () => client.invalidateQueries({ queryKey: ["bootstrap"] })
   })
+  if (bootstrap.isError) return <p role="alert">{t("accountActions.unavailable")}</p>
+  if (!bootstrap.data) return null
   return (
     <Surface>
       <form
@@ -130,37 +135,46 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
   const { confirm, dialog } = useConfirm()
   const client = useQueryClient()
   const [value, setValue] = useState("")
+  const [repository, setRepository] = useState("")
+  const [needsRepository, setNeedsRepository] = useState(false)
+  const account = params.get("action_account") ?? ""
+  const revision = params.get("action_revision") ?? ""
+  const actions = payload.credential_actions
+  const owned = account === String(payload.user.id)
   const test = action === "testGithub" || action === "testGemini"
   const clear = action === "clearCredential"
   const submit = useMutation({
     gcTime: 0,
     mutationFn: async () => {
       if (test) {
-        const probe = action === "testGithub" ? testGithubToken : testGeminiKey
-        const result = await probe(value.trim())
+        const result = action === "testGithub" ? await testGithubToken(value.trim(), repository.trim()) : await testGeminiKey(value.trim(), account)
+        if (action === "testGithub" && result.credential_test.details?.needs_repository_probe) return "repository"
         return result.credential_test.ok ? "passed" : "failed"
       }
-      if (clear && target) await clearCredential(target)
+      if (clear && target) await clearCredential(target, { action_account: account, action_revision: revision })
       else if (action === "createDesktop") await postJson("/api/v1/app/desktop/api_token")
       await client.invalidateQueries({ queryKey: ["credentials"] })
       return "saved"
     },
-    onSettled: () => setValue("")
+    onSettled: (result) => {
+      setNeedsRepository(result === "repository")
+      if (result !== "repository") {
+        setValue("")
+        setRepository("")
+      }
+    }
   })
   if (!test && !clear && action !== "createDesktop") return null
   const valid =
-    test ||
-    (clear
-      ? target &&
-        Object.hasOwn(payload.credential_status, target) &&
-        payload.credential_status[target as keyof typeof payload.credential_status] === true &&
-        target !== "api_token"
-      : !payload.credential_status.api_tokens?.some((token) => token.id === null))
+    action === "testGithub" ||
+    (action === "testGemini" && owned && actions?.test_gemini) ||
+    (clear && owned && target && actions?.revision === revision && actions.clearable.includes(target)) ||
+    (action === "createDesktop" && !payload.credential_status.api_tokens?.some((token) => token.id === null))
   return (
     <Surface className="space-y-3">
       <h2 className="font-semibold">{t("accountActions." + action)}</h2>
       {action === "createDesktop" && <p>{t("accountActions.desktopDetail")}</p>}
-      {submit.isSuccess && <p role="status">{t("accountActions." + submit.data)}</p>}
+      {submit.isSuccess && submit.data !== "repository" && <p role="status">{t("accountActions." + submit.data)}</p>}
       {submit.isError && <p role="alert">{t("accountActions.unavailable")}</p>}
       {valid ? (
         <form
@@ -173,18 +187,26 @@ export function CredentialActionForm({ payload }: { payload: CredentialsPayload 
         >
           {test && (
             <Input
+              disabled={submit.isPending}
               type="password"
               aria-label={t("accountActions." + action)}
               autoComplete="off"
               required
               value={value}
               onChange={(event) => {
+                setNeedsRepository(false)
+                setRepository("")
                 setValue(event.target.value)
                 submit.reset()
               }}
             />
           )}
-          <Button type="submit" variant={clear ? "danger" : "primary"} disabled={submit.isPending || (test && !value.trim())}>
+          {needsRepository && <GithubProbeRepository value={repository} onChange={setRepository} />}
+          <Button
+            type="submit"
+            variant={clear ? "danger" : "primary"}
+            disabled={submit.isPending || (test && !value.trim()) || (needsRepository && !repository.trim())}
+          >
             {t("accountActions." + action)} {clear ? target : null}
           </Button>
         </form>
