@@ -16,6 +16,8 @@
     "deployment": "Distributio",
     "label": "Titulus",
     "at": "Initium (ISO cum zona temporis)",
+    "startExample": "2026-01-01T00:00:00Z",
+    "endExample": "2026-01-01T00:15:00Z",
     "until": "Finis (liber, ISO cum zona temporis)",
     "remove": "Notam remove",
     "marker": "Notam adde",

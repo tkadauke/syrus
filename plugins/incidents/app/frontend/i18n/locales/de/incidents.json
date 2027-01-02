@@ -16,6 +16,8 @@
     "deployment": "Deployment",
     "label": "Beschriftung",
     "at": "Beginn (ISO mit Zeitzone)",
+    "startExample": "2026-01-01T00:00:00Z",
+    "endExample": "2026-01-01T00:15:00Z",
     "until": "Ende (optional, ISO mit Zeitzone)",
     "remove": "Markierung entfernen",
     "marker": "Markierung hinzufügen",

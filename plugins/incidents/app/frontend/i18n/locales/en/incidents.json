@@ -16,6 +16,8 @@
     "deployment": "Deployment",
     "label": "Label",
     "at": "Start (ISO with time zone)",
+    "startExample": "2026-01-01T00:00:00Z",
+    "endExample": "2026-01-01T00:15:00Z",
     "until": "End (optional, ISO with time zone)",
     "remove": "Remove marker",
     "marker": "Add marker",
