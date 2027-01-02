@@ -205,6 +205,20 @@ RSpec.describe "API: admin plugin services", type: :request do
     expect(json.fetch("rows")).to include(include("key" => "remove", "disabled" => nil))
   end
 
+  it "rejects a reviewed service action after switching administrators" do
+    sign_in_as(admin)
+    service = { service: "git-mirror", state: "running", container_id: "original" }
+    stub_request(:get, "#{manager}/v1/services").to_return(body: { services: [ service ] }.to_json)
+    post "/api/v1/app/actions/lookup", params: { account: admin.id, provider: "plugin_runtime.services", route: "/",
+      selection: [], command: "stop", query: "mirror" }, as: :json
+    target = json.fetch("rows").sole
+
+    sign_in_as(Factories.user(admin: true))
+    post "/api/v1/app/admin/plugin_services/git-mirror/stop", params: { account: admin.id, revision: target.fetch("revision") }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(PluginRuntime::Holds).not_to be_held("git-mirror")
+  end
+
   it "only offers applicable service Actions and refuses a changed container after confirmation" do
     sign_in_as(admin)
     service = { service: "git-mirror", state: "running", container_id: "original" }
