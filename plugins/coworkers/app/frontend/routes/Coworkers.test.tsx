@@ -491,7 +491,15 @@ it("loads older activity through the returned cursors", { timeout: 20_000 }, asy
     if (path.endsWith("/chats")) {
       return jsonResponse({ chats: detailPayload.coworker.chats, available_chats: detailPayload.coworker.available_chats })
     }
-    if (new URL(path, "http://localhost").searchParams.get("jobs_cursor") === "NTE") {
+    const cursor = new URL(path, "http://localhost").searchParams.get("jobs_cursor")
+    if (cursor === "NTE") {
+      return jsonResponse({
+        ...activityPayload,
+        jobs: [activityJob(26)],
+        next_cursors: { jobs: "MjY", side_chats: null }
+      })
+    }
+    if (cursor === "MjY") {
       return jsonResponse({
         ...activityPayload,
         jobs: [activityJob(1)]
@@ -509,7 +517,12 @@ it("loads older activity through the returned cursors", { timeout: 20_000 }, asy
   fireEvent.click(await screen.findByRole("button", { name: "Activity" }))
   fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
 
+  expect(await screen.findByRole("link", { name: /^JOB-26\b/ }, { timeout: 10_000 })).toBeInTheDocument()
+  await waitFor(() => expect(screen.getByRole("button", { name: "Load more" })).toBeEnabled())
+  fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+
   expect(await screen.findByRole("link", { name: /^JOB-1\b/ }, { timeout: 10_000 })).toBeInTheDocument()
+  expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument()
 })
 
 it("renders Job-centered activity with linked attempts and a bounded failure reason", async () => {
