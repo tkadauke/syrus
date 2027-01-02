@@ -23,8 +23,23 @@ RSpec.describe "StagePlacement model conformance" do
   # [successful reason, unsuccessful reason, unconfigured deployment status]
   passes = Epic::SUCCESSFUL_JOB_CLOSURE_REASONS.zip([ nil, "obsolete", "emergency_landed" ], [ false, false, true ])
 
-  let(:user) { Factories.user }
-  let(:repository) { Factories.repository(user:) }
+  let_it_be(:user) { Factories.user }
+  let_it_be(:repository) { Factories.repository(user:) }
+
+  # Only the closure reasons and canary statuses vary. Each pass writes them
+  # inside its own transaction and the projection reads fresh rows.
+  let_it_be(:jobs, refind: false) do
+    cases.each_with_index.to_h do |example, index|
+      job = Factories.job_record(
+        repository:, user:, issue_number: index + 1, state: example.fetch("state"),
+        landed_sha: example.fetch("landed_sha") ? "sha#{index}" : nil
+      )
+      %w[staging production].each do |stage|
+        JobDeploymentStageStatus.create!(job:, stage_name: stage, reached_at: 1.hour.ago, tag_sha: "sha#{index}") if example.fetch(stage)
+      end
+      [ job.id, example ]
+    end.freeze
+  end
 
   before do
     stub_deployment_stages(repository, staging: "Staging", production: "Production")
@@ -38,18 +53,21 @@ RSpec.describe "StagePlacement model conformance" do
 
   passes.each do |successful, unsuccessful, unconfigured|
     it "agrees with the model with closure reasons #{successful} / #{unsuccessful.inspect}#{' and an unconfigured stage' if unconfigured}" do
-      jobs = cases.each_with_index.to_h do |example, index|
-        job = Factories.job_record(
-          repository:, user:, issue_number: index + 1, state: example.fetch("state"),
-          landed_sha: example.fetch("landed_sha") ? "sha#{index}" : nil,
-          closure_reason: example.fetch("successful_closure") ? successful : unsuccessful
-        )
-        %w[staging production].each do |stage|
-          JobDeploymentStageStatus.create!(job:, stage_name: stage, reached_at: 1.hour.ago, tag_sha: "sha#{index}") if example.fetch(stage)
-        end
-        JobDeploymentStageStatus.create!(job:, stage_name: "canary", reached_at: 1.hour.ago, tag_sha: "sha#{index}") if unconfigured
-        [ job.id, example ]
+      jobs.keys.group_by { |id| jobs.fetch(id).fetch("successful_closure") }.each do |success, ids|
+        Job.where(id: ids).update_all(closure_reason: success ? successful : unsuccessful)
       end
+      if unconfigured
+        jobs.each_key.with_index do |id, index|
+          JobDeploymentStageStatus.create!(job_id: id, stage_name: "canary", reached_at: 1.hour.ago, tag_sha: "sha#{index}")
+        end
+      end
+
+      # A leaked canary or a missing closure reason can give the same placement.
+      expect(Job.where(id: jobs.keys).pluck(:id, :closure_reason).to_h).to eq(
+        jobs.transform_values { |example| example.fetch("successful_closure") ? successful : unsuccessful }
+      )
+      canaries = JobDeploymentStageStatus.where(job_id: jobs.keys, stage_name: "canary").pluck(:job_id)
+      expect(canaries).to match_array(unconfigured ? jobs.keys : [])
 
       keys = SdlcPipeline::Projection.new(repository:, user:).call.fetch(:stages).map { |stage| stage.fetch(:key) }
       placements = keys.flat_map do |key|
