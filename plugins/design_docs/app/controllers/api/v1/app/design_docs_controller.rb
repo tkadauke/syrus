@@ -5,6 +5,7 @@ module Api
         PER_PAGE = 25
 
         before_action :require_design_docs_enabled
+        around_action :guard_document_action, if: -> { params.key?(:action_account) }
 
         def index
           render json: design_docs_payload(scoped_design_docs)
@@ -93,7 +94,7 @@ module Api
 
           render json: {
             design_doc: serializer.summary(design_doc),
-            version: serializer.version(version),
+            version: serializer.version(version).merge(visible_markdown: ::DesignDocs::AnchorMarkers.strip(version.markdown)),
             threads: design_doc.threads
               .where(design_doc_anchor_id: anchor_ids)
               .includes(:anchor, comments: :author_user)
@@ -206,6 +207,34 @@ module Api
         end
 
         private
+
+        # Palette operations carry the account and exact revision seen at selection.
+        # Keep the check and the existing owner workflow in the same transaction.
+        def guard_document_action
+          return stale_action unless params[:action_account].to_s == Syrus::Host::Current.user.id.to_s
+          return yield if action_name == "create"
+
+          DesignDoc.transaction do
+            scope = policy_scope(DesignDoc)
+            scope = scope.lock unless request.get?
+            doc = scope.find(::DesignDocs::DocRef.parse(params[:action_doc_id] || params[:id]))
+            valid = ::DesignDocs::DocumentActions.revision(doc) == params[:action_revision]
+            valid &&= doc.id == design_doc_id_param unless action_name == "preferences"
+            if params[:thread_id]
+              thread = doc.threads.lock.find(params[:thread_id])
+              valid &&= thread.state == "open" && ::DesignDocs::DocumentActions.record_revision(thread) == params[:record_revision]
+            end
+            if params[:suggestion_id]
+              suggestion = doc.suggestions.lock.find(params[:suggestion_id])
+              valid &&= suggestion.state == "pending" && ::DesignDocs::DocumentActions.record_revision(suggestion) == params[:record_revision]
+            end
+            valid ? yield : stale_action
+          end
+        end
+
+        def stale_action
+          render_error("revision_conflict", I18n.t("design_docs.errors.stale"), status: :conflict)
+        end
 
         def require_design_docs_enabled
           return if ::DesignDocs.enabled?
@@ -395,7 +424,7 @@ module Api
         end
 
         def mutation_payload(design_doc, **extra)
-          { canonical_revision: design_doc.canonical_revision, **extra }
+          { canonical_revision: design_doc.canonical_revision, sections: ::DesignDocs::DocumentActions.sections(design_doc).map(&:to_h), **extra }
         end
 
         def page

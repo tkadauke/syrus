@@ -1,3 +1,4 @@
+import { revision, sectionText, useDocumentContext } from "./documentContext"
 import { PluginBacklinks } from "@app/components/PluginBacklinks"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from "react"
@@ -322,7 +323,7 @@ function DesignDocsColumnsMenu({
   const isDesktop = useMediaQuery("(min-width: 768px)", true)
   const optionalColumns = controls?.columns.optional ?? defaultDesignDocOptionalColumns(t)
   const updatePreferences = useMutation({
-    mutationFn: updateDesignDocPreferences,
+    mutationFn: (input: Parameters<typeof updateDesignDocPreferences>[0]) => updateDesignDocPreferences(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["design_docs"] })
     }
@@ -387,7 +388,7 @@ function DesignDocsIndexTable({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const updatePreferences = useMutation({
-    mutationFn: updateDesignDocPreferences,
+    mutationFn: (input: Parameters<typeof updateDesignDocPreferences>[0]) => updateDesignDocPreferences(input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["design_docs"] })
     }
@@ -667,7 +668,15 @@ function applyWriteDelta(doc: DesignDocDetail, payload: DesignDocWritePayload, c
     }
     suggestions = [...suggestions.filter((candidate) => candidate.id !== suggestion.id), suggestion]
   }
-  return { ...doc, ...canonical, canonical_revision: payload.canonical_revision, threads, suggestions }
+  return {
+    ...doc,
+    ...canonical,
+    current_version_number: payload.version?.version_number ?? doc.current_version_number,
+    sections: payload.sections ?? doc.sections,
+    canonical_revision: payload.canonical_revision,
+    threads,
+    suggestions
+  }
 }
 
 function emptySelection(): SelectionRange {
@@ -1390,6 +1399,40 @@ function DesignDocEditor({
     if (match?.suggestionId) focusSuggestion(match.suggestionId)
   }
 
+  const sectionParams = new URLSearchParams(useLocation().search)
+  const linkedOffset = sectionParams.get("section")
+  const linkedSection = sectionParams.get("revision") === revision(doc) ? doc.sections?.find((item) => String(item.start_offset) === linkedOffset) : undefined
+  useDocumentContext(
+    doc,
+    {
+      draft,
+      selection,
+      linkedSection: mode === "show" ? linkedSection : undefined,
+      busy:
+        isViewingHistoricalVersion ||
+        reviewInProgress ||
+        commentMutation.isPending ||
+        replyMutation.isPending ||
+        metadataMutation.isPending ||
+        resolveMutation.isPending ||
+        autosaveMutation.isPending ||
+        saveMutation.isPending ||
+        persistedDraftRef.current !== persistedDraftFingerprint(doc.id, title, draft),
+      refresh(next) {
+        canonicalRevisionRef.current = next.canonical_revision
+        persistedDraftRef.current = persistedDraftFingerprint(next.id, next.title, next.rendered_markdown)
+        setDraft(next.rendered_markdown)
+        setTitle(next.title)
+        setSelection(emptySelection())
+        setFocusedThreadId(null)
+        setFocusedSuggestionId(null)
+        onDocChange(next)
+      }
+    },
+    focusedThreadId,
+    focusedSuggestionId
+  )
+
   const editEntry =
     narrowView && editingLocked ? (
       mode === "chat" ? (
@@ -1405,6 +1448,17 @@ function DesignDocEditor({
 
   return (
     <div className="min-w-0 space-y-4">
+      {mode === "show" && linkedOffset !== null ? (
+        <Panel tone={linkedSection ? undefined : "error"}>
+          {linkedSection ? (
+            <section aria-label={linkedSection.text}>
+              <Markdown text={sectionText(doc, linkedSection)} />
+            </section>
+          ) : (
+            t("actions.stale")
+          )}
+        </Panel>
+      ) : null}
       <DesignDocTitleBar
         collaborators={collaborators}
         doc={doc}
