@@ -1,3 +1,4 @@
+import { type BrowserTarget, type ReviewedProfile, profileId } from "../api/browserTarget"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react"
 import { useActionPublisher } from "@app/pluginSdk"
@@ -111,7 +112,7 @@ export function MysqlConnections() {
   const navigate = useNavigate()
   usePageTitle(t("heading"))
   const [notice, setNotice] = useState<string | null>(null)
-  const [browseId, setBrowseId] = useState<number | null>(null)
+  const [target, setTarget] = useState<BrowserTarget | null>(null)
   const [formTarget, setFormTarget] = useState<FormTarget | null>(null)
   const connections = useQuery({
     queryKey,
@@ -124,7 +125,11 @@ export function MysqlConnections() {
   })
   const deepLink = useMemo(() => browseSelectionFromSearch(location.search), [location.search])
 
-  const browsing = connections.data?.mysql_connections.find((candidate) => candidate.id === (browseId ?? deepLink?.connectionId))
+  const review = typeof target === "object" ? target : null
+  const browseId = target === null ? deepLink?.connectionId : profileId(target)
+  const profile = connections.data?.mysql_connections.find((candidate) => candidate.id === browseId)
+  const stale = review && (!profile || profile.updated_at !== review.revision || (profile.engine ?? "mysql") !== review.engine)
+  const browsing = stale ? undefined : profile
 
   const [schemaAction, setSchemaAction] = useState<string | null>(null)
   const [removal, setRemoval] = useState<MysqlConnectionRow | null>(null)
@@ -150,24 +155,24 @@ export function MysqlConnections() {
     )
     navigate(location.pathname, { replace: true })
     if (action === "create") {
-      setBrowseId(null)
+      setTarget(null)
       setFormTarget("create")
       return
     }
     if (!row) {
-      setBrowseId(null)
+      setTarget(null)
       setNotice(t("actions.stale"))
       return
     }
     if (action === "edit" || action === "remove") {
-      setBrowseId(null)
+      setTarget(null)
       if (action === "edit") setFormTarget(row)
       else {
         remove.reset()
         setRemoval(row)
       }
     } else if (["choose_database", "choose_table", "build", "execute"].includes(action)) {
-      setBrowseId(row.id)
+      setTarget({ id: row.id, revision: row.updated_at, engine: row.engine ?? "mysql" })
       setSchemaAction(action)
     }
   }, [connections.data, connections.isFetching, location.hash, location.pathname, navigate, t, remove.reset])
@@ -177,12 +182,13 @@ export function MysqlConnections() {
       <Page.Root aria-label={t("aria_page")} className="flex h-full flex-col overflow-hidden" gutter="responsive" size="wide">
         <SchemaBrowser
           key={browsing.id}
+          review={review}
           connection={browsing}
           action={schemaAction}
           onActionHandled={setSchemaAction}
           initialSelection={deepLink?.connectionId === browsing.id ? deepLink.selection : null}
           onBack={() => {
-            setBrowseId(null)
+            setTarget(null)
             if (deepLink) navigate(location.pathname, { replace: true })
           }}
         />
@@ -202,6 +208,7 @@ export function MysqlConnections() {
         </Button>
       </Page.Header>
 
+      {stale && <Panel tone="error">{t("actions.stale")}</Panel>}
       <NoticeToast message={notice} onDismiss={() => setNotice(null)} />
 
       {connections.isPending ? <Panel>{t("loading")}</Panel> : null}
@@ -209,7 +216,7 @@ export function MysqlConnections() {
       {connections.isSuccess ? (
         <ConnectionsTable
           connections={connections.data.mysql_connections}
-          onBrowse={(connection) => setBrowseId(connection.id)}
+          onBrowse={(connection) => setTarget(connection.id)}
           onEdit={(connection) => setFormTarget(connection)}
           onNotice={setNotice}
         />
@@ -1082,6 +1089,7 @@ function schemaName(connection: MysqlConnectionRow, t: ReturnType<typeof useT>["
 }
 
 function SchemaBrowser({
+  review,
   action,
   onActionHandled,
   connection,
@@ -1089,13 +1097,15 @@ function SchemaBrowser({
   onBack
 }: {
   connection: MysqlConnectionRow
+  review: ReviewedProfile | null
   action: string | null
   onActionHandled: (value: null) => void
   initialSelection: BrowseSelection | null
   onBack: () => void
 }) {
   const { t } = useT("mysql_db_browser")
-  const { id: connectionId, label } = connection
+  const { label } = connection
+  const connectionId = review ?? connection.id
   const postgresql = connection.engine === "postgresql"
   const context = [
     engineName(connection),
@@ -1334,7 +1344,7 @@ function DatabaseNode({
   onToggle,
   selectedTable
 }: {
-  connectionId: number
+  connectionId: BrowserTarget
   database: { name: string; system_schema: boolean }
   expanded: boolean
   onSelectTable: (table: string) => void
@@ -1408,7 +1418,7 @@ function DatabaseNode({
   )
 }
 
-function TableDetail({ connectionId, database, table }: { connectionId: number; database: string; table: string }) {
+function TableDetail({ connectionId, database, table }: { connectionId: BrowserTarget; database: string; table: string }) {
   const { t } = useT("mysql_db_browser")
   const detail = useQuery({
     queryKey: ["mysql_db_browser", "schema", connectionId, "table", database, table],

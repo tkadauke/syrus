@@ -10,7 +10,7 @@ module Api
               inspector = ::AdminMysql::Inspector.new
               if params[:review_thread].present?
                 row = inspector.reviewed_process(params[:review_thread], params[:revision])
-                next { process: row&.except(:statement_verifier) }
+                next { process: row }
               end
               inspector.snapshot(limit: params[:limit], include_idle: boolean_param(:include_idle), sections: params[:sections].to_s.split(","))
             }
@@ -26,10 +26,7 @@ module Api
               id = params.require(:thread_id)
               next inspector.kill_query(id) unless params.key?(:revision)
 
-              row = inspector.reviewed_process(id, params.require(:revision))
-              next { killed: false } unless row
-
-              inspector.kill_query(id, expected_statement_verifier: row.fetch(:statement_verifier))
+              inspector.kill_query(id, expected_revision: params.require(:revision))
             }
           rescue ArgumentError => e
             render_error("bad_request", e.message, status: :bad_request)

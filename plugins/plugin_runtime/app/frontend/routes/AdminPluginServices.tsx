@@ -94,9 +94,12 @@ export function AdminPluginServices() {
 
           {logs &&
             (selectedService ? <LogsPanel name={selectedService.service} onClose={closeReview} /> : <Notice tone="warning">{t("actions.stale")}</Notice>)}
+          {volumes.data?.manager_error && !payload.manager_error ? (
+            <Notice tone="warning">{t("manager_unreachable", { error: volumes.data.manager_error })}</Notice>
+          ) : null}
           {volumeName && !volumes.isPending && (
             <Toolbar>
-              {selectedVolume ? (
+              {volumes.data?.manager_error ? null : selectedVolume ? (
                 <>
                   <Text>{selectedVolume.name}</Text>
                   <DeleteVolumeButton volume={selectedVolume} account={target.get("account")} />

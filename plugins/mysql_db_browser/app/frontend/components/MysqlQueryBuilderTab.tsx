@@ -1,3 +1,4 @@
+import { type BrowserTarget, profileId } from "../api/browserTarget"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useMemo, useState, type ReactNode } from "react"
 import { useLocation } from "react-router-dom"
@@ -48,7 +49,7 @@ function joinFromForeignKey(base: string, fk: MysqlForeignKey): MysqlBuilderJoin
 // like the Content tab), then sort and limit. Compiles server-side to SQL
 // (MysqlDbBrowser::QueryBuilderCompiler) and renders through the same
 // results grid as Content/Query.
-export function MysqlQueryBuilderTab({ connectionId, database, table }: { connectionId: number; database: string; table: string }) {
+export function MysqlQueryBuilderTab({ connectionId, database, table }: { connectionId: BrowserTarget; database: string; table: string }) {
   const { t } = useT("mysql_db_browser")
   const location = useLocation()
   const [builderTable, setBuilderTable] = useState(table)
@@ -352,7 +353,7 @@ export function MysqlQueryBuilderTab({ connectionId, database, table }: { connec
             <MysqlResultsGrid
               columns={result.data.columns}
               rows={result.data.rows}
-              storageKey={`syrus.mysql_db_browser.builder.${connectionId}.${database}.${builderTable}.columns`}
+              storageKey={`syrus.mysql_db_browser.builder.${profileId(connectionId)}.${database}.${builderTable}.columns`}
             />
           ) : null}
         </>

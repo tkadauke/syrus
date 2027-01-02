@@ -120,7 +120,7 @@ function setupFetchMock(
       connections = connections.filter((connection) => connection.id !== id)
       return Promise.resolve(new Response(null, { status: 204 }))
     }
-    if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/schema$/.test(url) && method === "GET") {
+    if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/schema(?:\?.*)?$/.test(url) && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           available: true,
@@ -132,7 +132,7 @@ function setupFetchMock(
         })
       )
     }
-    if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/schema\/app_staging\/tables$/.test(url) && method === "GET") {
+    if (/\/api\/v1\/app\/admin\/mysql_connections\/\d+\/schema\/app_staging\/tables(?:\?.*)?$/.test(url) && method === "GET") {
       return Promise.resolve(
         jsonResponse({
           available: true,
@@ -448,8 +448,7 @@ function setupFetchMock(
   return { calls, fetchSpy }
 }
 
-function renderConnections(initialEntry = "/db_browser") {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+function renderConnections(initialEntry = "/db_browser", client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
@@ -497,10 +496,30 @@ describe("MysqlConnections", () => {
     const page = renderConnections("/db_browser#action=execute&id=1&engine=mysql&revision=2026-01-01T00:00:00Z&sql=ignored")
     expect(await screen.findByLabelText("SQL statement")).not.toHaveValue("ignored")
     expect(calls.some((call) => call.method === "POST")).toBe(false)
+    fireEvent.change(screen.getByLabelText("SQL statement"), { target: { value: "SELECT 1" } })
+    fireEvent.click(screen.getByRole("button", { name: "Run query" }))
+    await screen.findByText("1 rows in 2ms")
+    const review = { engine: "mysql", revision: "2026-01-01T00:00:00Z" }
+    expect(calls.find((call) => call.url.endsWith("/query"))?.body).toMatchObject({ ...review, mysql_query: { sql: "SELECT 1" } })
+    const schema = calls.find((call) => call.url.includes("/schema"))!
+    expect(Object.fromEntries(new URL(schema.url, window.location.origin).searchParams)).toMatchObject(review)
     page.unmount()
     renderConnections("/db_browser#action=remove&id=1&engine=mysql&revision=old")
     expect(await screen.findByText(/no longer available/)).toBeInTheDocument()
     expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("closes the reviewed editor when a refresh replaces its destination", async () => {
+    const profiles = [stagingConnection()]
+    const { calls } = setupFetchMock(profiles)
+    const client = new QueryClient()
+    renderConnections("/db_browser#action=execute&id=1&engine=mysql&revision=2026-01-01T00:00:00Z", client)
+    fireEvent.change(await screen.findByLabelText("SQL statement"), { target: { value: "SELECT 1" } })
+    profiles[0] = stagingConnection({ host: "replacement.example", updated_at: "2026-01-02T00:00:00Z" })
+    await client.invalidateQueries()
+    expect(await screen.findByText(/no longer available/)).toBeVisible()
+    expect(screen.queryByLabelText("SQL statement")).toBeNull()
+    expect(calls.some((call) => call.method === "POST")).toBe(false)
   })
 
   it("lists connections without ever rendering a password", async () => {

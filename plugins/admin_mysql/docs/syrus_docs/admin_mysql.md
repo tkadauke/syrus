@@ -10,6 +10,15 @@ Unlike `mysql_db_browser`, this plugin only ever inspects Syrus's *own*
 database connection (`ActiveRecord::Base.connection`) — it has no concept of
 external connections.
 
+## Database actions
+
+**Terminate query** is for administrators on a MySQL-backed Syrus instance.
+Choose a live thread by ID, review the redacted statement in Admin MySQL
+and confirm there. The action requires access to current statement events
+in MySQL Performance Schema. If the execution ends or changes, even if the
+same SQL runs again, select the new execution and review it separately.
+This action cannot terminate work on a saved DB Browser connection.
+
 ## Configuration
 
 No credentials or config schema. The plugin works against whatever

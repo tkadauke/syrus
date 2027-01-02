@@ -5,6 +5,19 @@ Credential Store retains referenced credentials and their access history.
 Existing MySQL IDs, agent grants and write settings stay in effect when
 you re-enable the browser. Legacy MySQL tools remain MySQL-specific.
 
+## Database actions
+
+Administrators with DB Browser and Credential Store enabled can use
+**Create connection**, **Edit connection** and **Remove connection** to open
+the corresponding form or confirmation. **Test connection** checks a saved
+profile. Use the connection you are browsing or choose one by name and ID.
+If the destination changes, choose the connection again.
+
+**Choose database** and **Choose table** open the schema picker.
+**Build query** opens the builder for the selected table or asks for one.
+**Execute query** opens the editor. Enter and run SQL there. Keep SQL and
+passwords out of Actions search. The connection’s write restrictions apply.
+
 ## Add or upgrade connections
 
 Enable Credential Store and DB Browser (`mysql_db_browser`). In **Admin →

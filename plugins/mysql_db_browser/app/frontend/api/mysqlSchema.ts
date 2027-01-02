@@ -1,3 +1,4 @@
+import { type BrowserTarget, schemaPath } from "./browserTarget"
 import { getJson } from "@app/api/client"
 
 export type MysqlDatabaseRow = {
@@ -88,17 +89,16 @@ export type MysqlTableDetailResponse = {
   foreign_keys: MysqlSection<MysqlForeignKey>
 }
 
-export function fetchMysqlDatabases(connectionId: number) {
-  return getJson<MysqlDatabasesResponse>(`/api/v1/app/admin/mysql_connections/${connectionId}/schema`)
+export function fetchMysqlDatabases(connectionId: BrowserTarget) {
+  return getJson<MysqlDatabasesResponse>(schemaPath(connectionId))
 }
 
-export function fetchMysqlTables(connectionId: number, database: string) {
-  return getJson<MysqlTablesSection>(`/api/v1/app/admin/mysql_connections/${connectionId}/schema/${encodeURIComponent(database)}/tables`)
+export function fetchMysqlTables(connectionId: BrowserTarget, database: string) {
+  return getJson<MysqlTablesSection>(schemaPath(connectionId, `/${encodeURIComponent(database)}/tables`))
 }
 
-export function fetchMysqlTableDetail(connectionId: number, database: string, table: string, sections?: string[]) {
-  const params = sections?.length ? `?sections=${encodeURIComponent(sections.join(","))}` : ""
-  return getJson<MysqlTableDetailResponse>(
-    `/api/v1/app/admin/mysql_connections/${connectionId}/schema/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}${params}`
-  )
+export function fetchMysqlTableDetail(connectionId: BrowserTarget, database: string, table: string, sections?: string[]) {
+  const search = new URLSearchParams()
+  if (sections?.length) search.set("sections", sections.join(","))
+  return getJson<MysqlTableDetailResponse>(schemaPath(connectionId, `/${encodeURIComponent(database)}/tables/${encodeURIComponent(table)}`, search))
 }
