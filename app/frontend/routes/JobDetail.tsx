@@ -11,6 +11,7 @@ import type { FormEvent, ReactNode } from "react"
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom"
 import { useT } from "../hooks/useT"
+import { useAdminTarget } from "../actions/useAdminTarget"
 import { usePageTitle } from "../hooks/usePageTitle"
 import { KeyValue } from "../components/KeyValue"
 import { PermissionRequestCard } from "../components/PermissionRequestCard"
@@ -262,6 +263,7 @@ export function JobDetailRoute() {
     : null
   const job = detail.data?.job
   const pageTitle = job ? (job.issue_title ? `${jobSlug(job.id)}: ${job.issue_title}` : jobSlug(job.id)) : id ? `JOB-${id}` : undefined
+  useAdminTarget("job", detail.isPlaceholderData ? undefined : job)
   usePageTitle(pageTitle)
 
   // Slug refs are accepted by the API, but live events and the rest of the

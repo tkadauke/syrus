@@ -72,5 +72,13 @@
       "backup_export": "backup export",
       "backup_import": "backup import"
     }
+  },
+  "operations": {
+    "add_account": "Add instance account",
+    "remove_account": "Remove instance account",
+    "edit_provider": "Edit provider configuration",
+    "administration": "Administration",
+    "removed": "Account disconnected.",
+    "unavailable": "This account or provider is no longer available."
   }
 }

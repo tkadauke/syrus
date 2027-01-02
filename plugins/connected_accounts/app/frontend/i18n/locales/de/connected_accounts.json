@@ -72,5 +72,13 @@
       "backup_export": "Backup-Export",
       "backup_import": "Backup-Import"
     }
+  },
+  "operations": {
+    "add_account": "Instanzkonto hinzufügen",
+    "remove_account": "Instanzkonto entfernen",
+    "edit_provider": "Anbieterkonfiguration bearbeiten",
+    "administration": "Verwaltung",
+    "removed": "Konto getrennt.",
+    "unavailable": "Dieses Konto oder dieser Anbieter ist nicht mehr verfügbar."
   }
 }

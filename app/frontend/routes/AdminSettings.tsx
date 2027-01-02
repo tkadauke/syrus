@@ -1,3 +1,4 @@
+import { useAdminSection } from "../actions/useAdminSection"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "../components/Heading"
 import type { FormEvent, ReactNode } from "react"
@@ -54,6 +55,7 @@ export function AdminSettings() {
 }
 
 function SettingsView({ payload, onNotice }: { payload: AdminSettingsPayload; onNotice: (message: string | null) => void }) {
+  useAdminSection("secrets")
   const { t } = useT("admin")
   const otherSecrets = payload.settings.clearable_secrets
   return (
@@ -62,7 +64,10 @@ function SettingsView({ payload, onNotice }: { payload: AdminSettingsPayload; on
       <PlatformTokenSection heading={t("settings.discord_heading")} platform="discord" />
 
       {otherSecrets.length > 0 && (
-        <section className="divide-y divide-gray-200 dark:divide-gray-700 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900">
+        <section
+          id="secrets"
+          className="divide-y divide-gray-200 dark:divide-gray-700 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900"
+        >
           {otherSecrets.map((secret) => (
             <SecretRow key={secret.key} onNotice={onNotice} secret={secret} />
           ))}

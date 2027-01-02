@@ -22,6 +22,70 @@ RSpec.describe "Connected account instance tokens", type: :request do
     sign_in_as(admin)
   end
 
+  it "preserves a competing connection made while the add token is being validated" do
+    winner = nil
+    allow(ConnectedAccounts::FakeProvider).to receive(:validate).and_wrap_original do |original, context|
+      if context.access_token == "late"
+        winner = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first", label: "First", admin:)
+      end
+      original.call(context)
+    end
+    post "/api/v1/app/admin/connected_accounts/instance_accounts", params: {
+      create_only: true, account: { provider: "token_example", token: "late" }
+    }, as: :json
+    expect(response).to have_http_status(:conflict)
+    credential = winner.credential_store_credential
+    expect(winner.reload.credential_store_credential).to eq(credential)
+    expect(credential.reload).not_to be_revoked
+  end
+
+  it "cannot disconnect a replacement installed during the provider revoke" do
+    account = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "first", label: "First", admin:)
+    original_credential = account.credential_store_credential
+    rotating = false
+    allow(ConnectedAccounts::FakeProvider).to receive(:revoke).and_wrap_original do |original, context|
+      unless rotating
+        rotating = true
+        ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "second", label: "Second", admin:)
+      end
+      original.call(context)
+    end
+    delete "/api/v1/app/admin/connected_accounts/instance_accounts/#{account.id}", params: { revision: account.updated_at.iso8601(6) }
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload).to have_attributes(status: "connected", display_label: "Second")
+    expect(account.credential_store_credential).not_to be_revoked
+    expect(original_credential.reload).to be_revoked
+  end
+
+  it "does not rotate an existing connection from an outdated add form" do
+    account = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "secret-value", label: "Delivery", admin:)
+    previous = account.credential_store_credential
+    post "/api/v1/app/admin/connected_accounts/instance_accounts", params: {
+      create_only: true, account: { provider: account.provider, token: "other-token" }
+    }, as: :json
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload.credential_store_credential).to eq(previous)
+    expect(previous.reload).not_to be_revoked
+  end
+
+  it "scopes action choices to live instance accounts and retires stale or disabled handoffs" do
+    account = ConnectedAccounts::TokenBroker.connect!(provider: "token_example", token: "secret-value", label: "Delivery", admin:)
+    body = { provider: "connected_accounts.accounts", command: "remove_account", query: "Delivery",
+      account: admin.id, route: "/admin", selection: [] }
+    post "/api/v1/app/actions/lookup", params: body, as: :json
+    expect(response).to have_http_status(:ok)
+    selected = response.parsed_body.fetch("rows").first
+    expect(selected).to include("type" => "instance_account", "id" => account.id.to_s, "revision" => be_present)
+    expect(response.body).not_to include("secret-value")
+    account.update!(display_label: "New label")
+    delete "/api/v1/app/admin/connected_accounts/instance_accounts/#{account.id}", params: { revision: selected.fetch("revision") }
+    expect(response).to have_http_status(:conflict)
+    expect(account.reload).to be_connected
+    PluginRecord.find_by!(name: "connected_accounts").update!(enabled: false)
+    post "/api/v1/app/actions/lookup", params: body, as: :json
+    expect(response).to have_http_status(:conflict)
+  end
+
   it "stores a validated token once, rotates it, and disconnects it without disclosure" do
     post "/api/v1/app/admin/connected_accounts/instance_accounts", params: {
       account: { provider: "token_example", token: "first-secret-token", display_label: "Delivery bot" }

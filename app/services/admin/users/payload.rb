@@ -193,6 +193,7 @@ module Admin
 
       def serialize_user_detail(user, provider_context:)
         serialize_user_row(user, provider_context: provider_context).merge(
+          action_revision: user.updated_at.iso8601(6),
           first_name: user.first_name,
           last_name: user.last_name,
           profile_bio: user.profile_bio,
