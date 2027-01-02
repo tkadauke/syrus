@@ -480,7 +480,7 @@ module Api
         end
 
         def mutation_payload(epic, message:)
-          { message: message, epic: { id: epic.id, state: epic.state, archived: epic.archived?,
+          { message: message, epic: { id: epic.id, action_revision: ::Actions::Providers::Epics.revision(epic), state: epic.state, archived: epic.archived?,
             startable: epic.may_start_implementing?(actor: Current.user), owner: owner_json(epic.owner), owner_user_id: epic.owner_user_id,
             owner_status: owner_status(epic), owner_user: owner_user_json(epic.owner_user),
             owned_by_current_user: epic.owner_user_id == Current.user.id || epic.claimed_by?(Current.user), claimable: epic.claimable?,
@@ -571,6 +571,7 @@ module Api
             id: epic.id,
             number: epic.number,
             display_number: epic.slug,
+            action_revision: ::Actions::Providers::Epics.revision(epic),
             title: epic.title.to_s,
             description: epic.description.to_s,
             state: epic.state,

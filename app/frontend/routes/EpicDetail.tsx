@@ -1,3 +1,4 @@
+import { useActionPublisher } from "../actions/ActionScope"
 import { TrainRepairs } from "../components/TrainRepairs"
 import { WorkStatusPill, WorkStatusProgress, WorkStatusStripe } from "../components/WorkStatus"
 import { resolveEpicStatus, resolveJobStatus, type JobStage } from "../lib/workStatus"
@@ -101,6 +102,7 @@ export function EpicDetailRoute() {
 }
 
 export function EpicDetail({ payload, prefix }: { payload: EpicDetailPayload; prefix: string }) {
+  useActionPublisher({ current: { type: "epic", id: String(payload.epic.id), revision: payload.epic.action_revision ?? "" } })
   const { t } = useT("epics")
   const queryClient = useQueryClient()
   const queryKey = ["epics", String(payload.epic.id)] as const

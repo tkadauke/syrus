@@ -1275,6 +1275,17 @@ and scrubs the values from the Job log and failure output.
 Epics group related Jobs inside one repository. They are useful when a
 goal is larger than one PR but still needs visible sequencing.
 
+Epic commands in **Actions** use the open Epic or let you choose one by
+title or identifier. **Compare history** shows the title and description
+before and after a selected edit. To start several ready Epics, select
+them on the Epics dashboard and confirm **Start selected epics**. If any
+selection has changed or is no longer eligible, review the selection again.
+
+**Plan reversal** previews a landed Epic’s rollback when unlanding is enabled.
+**Unland epic** requires reviewing the affected commits, Jobs and deployment
+warnings before starting a rollback. Admins can also use **Restack epic**
+to review branch order and skipped Jobs, then provide a reason for the repair.
+
 The Epic progress bar and status pills group Jobs by their current activity
 or outcome. Focus, hover over, or tap the bar for a count of each group.
 The same labels appear in Job details, the Job jump list, and recent Jobs

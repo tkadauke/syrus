@@ -5,6 +5,11 @@ import { actionHarness, book, fixtureCommand, scope } from "./testing"
 import { adapter, type Choice, type Provider } from "./types"
 
 vi.mock("../api/client", async (original) => ({ ...(await original<typeof import("../api/client")>()), postJson: vi.fn() }))
+// Exercise only the synthetic providers registered by these contract examples.
+vi.mock("./providers", async (original) => {
+  const registry = await original<typeof import("./providers")>()
+  return { ...registry, providers: (enabled: string[]) => registry.providers(enabled).filter((entry) => !entry.id.startsWith("core.")) }
+})
 
 beforeEach(() => {
   vi.mocked(postJson).mockReset()
