@@ -501,6 +501,12 @@ de:
       stacked_children: "Aktive gestapelte Kind-Jobs hängen von diesem Branch ab: %{slugs}; setze sie zurück oder lande sie zuerst."
       state: "%{slug} kann im Status %{state} nicht zurückgesetzt werden; wiederhole oder öffne ihn zuerst erneut."
   api:
+    release_actions:
+      no_version: Kein macOS-Worker-Release ist aktiv.
+      no_target: Kein passendes Ziel verfügbar.
+      no_publish: Keine unveröffentlichten Plugin-Änderungen vorhanden.
+      no_apply: Veröffentliche zuerst die Änderungen oder prüfe, ob sie bereits angewendet wurden.
+      stale: Ziel oder Zugriff geändert. Wähle die Aktion erneut.
     navigation:
       repository_documents: "Repository-Dokumente"
       run: "Lauf #%{id}"

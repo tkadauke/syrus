@@ -1,3 +1,4 @@
+import { ReleaseOperation } from "./ReleaseOperation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "../components/Button"
 import { PageHeading, SectionHeading } from "../components/Heading"
@@ -33,6 +34,7 @@ export function RuntimeImageOperations() {
           </a>
         </div>
       </header>
+      <ReleaseOperation />
       {query.isPending ? <p>{t("runtime_image_operations.loading")}</p> : null}
       {query.isError ? (
         <p role="alert" className="text-danger">

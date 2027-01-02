@@ -30,7 +30,15 @@ function issuesFrom(error: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(error.issues as Record<string, unknown>).map(([key, message]) => [key, String(message)]))
 }
 
-export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
+export function PluginConfigSection({
+  plugin,
+  actionTarget,
+  onSaved
+}: {
+  plugin: AdminPlugin
+  actionTarget?: AdminPlugin["action_target"]
+  onSaved?: () => void
+}) {
   const { t } = useT("admin")
   const queryClient = useQueryClient()
   const schema = plugin.config_schema || []
@@ -40,10 +48,11 @@ export function PluginConfigSection({ plugin }: { plugin: AdminPlugin }) {
   const credentialOptions = plugin.credential_options || {}
 
   const save = useMutation({
-    mutationFn: (config: Draft) => patchPluginConfig(plugin.name, config),
+    mutationFn: (config: Draft) => patchPluginConfig(plugin.name, config, actionTarget),
     onSuccess: () => {
       setEditing(false)
       setErrors({})
+      onSaved?.()
       void queryClient.invalidateQueries({ queryKey: ["admin", "plugins"] })
     },
     onError: (error) => setErrors(issuesFrom(error))
