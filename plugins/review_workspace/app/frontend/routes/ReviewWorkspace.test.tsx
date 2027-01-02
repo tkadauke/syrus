@@ -95,9 +95,10 @@ function ShortcutHelp() {
   return <ShortcutsHelpModal open={open} onClose={() => setOpen(false)} />
 }
 
-function renderRoute(path = "/review", width = 390) {
+function renderRoute(path = "/review", width = 390, actionKey?: string) {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: width })
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  if (actionKey) client.setQueryData(["bootstrap"], { current_user: { action_shortcut: { character: actionKey, enabled: true } } })
   return render(
     <QueryClientProvider client={client}>
       <ShortcutsProvider>
@@ -373,6 +374,22 @@ describe("ReviewWorkspaceRoute", () => {
     expect(heading).not.toHaveClass("truncate", "text-ellipsis", "line-clamp-1")
     expect(railTitle).toHaveTextContent(longTitle)
     expect(heading).toHaveTextContent(longTitle)
+  })
+
+  it.each(["a", "j", "f", "d"])("leaves a previously saved Actions key %s available without changing the review", async (key) => {
+    const second = { ...job(), id: 43, slug: "JOB-43", title: "Review next" }
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ count: 2, jobs: [job(), second] }), { status: 200, headers: { "Content-Type": "application/json" } })
+    )
+    renderRoute("/review/JOB-42", 1280, key)
+    await screen.findByText("Canonical review evidence for Job 42")
+    jobApi.postJobCommand.mockClear()
+    const event = new KeyboardEvent("keydown", { key, cancelable: true })
+    fireEvent(window, event)
+    expect(jobApi.postJobCommand).not.toHaveBeenCalled()
+    expect(event.defaultPrevented).toBe(false)
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(railLink(/JOB-42/)).toHaveAttribute("aria-current", "page")
   })
 
   it("approves immediately from the desktop action without confirmation", async () => {

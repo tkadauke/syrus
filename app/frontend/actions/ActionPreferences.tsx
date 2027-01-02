@@ -11,12 +11,12 @@ import { currentShortcut, defaultShortcut, saveShortcut, shortcutError, useActio
 import { clearRecentActions } from "./recent"
 
 export function ActionPreferences() {
-  const { account, shortcut } = useActionPreferences()
+  const { account, shortcut, reserved } = useActionPreferences()
   if (!account || !shortcut) return null
-  return <PreferencesPanel key={account} account={account} shortcut={shortcut} />
+  return <PreferencesPanel key={account} account={account} shortcut={shortcut} reserved={reserved} />
 }
 
-function PreferencesPanel({ account, shortcut }: { account: number; shortcut: Shortcut }) {
+function PreferencesPanel({ account, shortcut, reserved }: { account: number; shortcut: Shortcut; reserved: readonly string[] }) {
   const { t } = useT("settings", { keyPrefix: "action_preferences" })
   const { confirm, dialog } = useConfirm()
   const save = useMutation({ mutationFn: (choice: Shortcut) => saveShortcut(account, shortcut, choice) })
@@ -34,7 +34,7 @@ function PreferencesPanel({ account, shortcut }: { account: number; shortcut: Sh
       <Checkbox
         label={t("toggle")}
         checked={shortcut.enabled}
-        disabled={save.isPending}
+        disabled={save.isPending || (!shortcut.enabled && !!shortcutError(shortcut.character, reserved))}
         onChange={() => save.mutate({ ...shortcut, enabled: !shortcut.enabled })}
       />
       {save.isError && (
@@ -67,7 +67,9 @@ function PreferencesPanel({ account, shortcut }: { account: number; shortcut: Sh
 export function ShortcutPicker({ shortcut, onChoose, busy }: { shortcut: Shortcut; onChoose: (choice: Shortcut) => void; busy: boolean }) {
   const { t } = useT("settings", { keyPrefix: "action_preferences" })
   const [character, setCharacter] = useState(shortcut.character)
-  const error = shortcutError(character)
+  const { reserved } = useActionPreferences()
+  const error = shortcutError(character, reserved)
+  const existingConflict = error === "conflict" && shortcut.enabled && character === shortcut.character
   return (
     <fieldset disabled={busy} className="space-y-1">
       <legend className="mb-1 text-xs font-semibold uppercase tracking-wider text-text-secondary">{t("options")}</legend>
@@ -121,7 +123,7 @@ export function ShortcutPicker({ shortcut, onChoose, busy }: { shortcut: Shortcu
       </form>
       {error && (
         <p role="alert" className="text-danger">
-          {t(error)}
+          {t(existingConflict ? "existing_conflict" : error)}
         </p>
       )}
     </fieldset>

@@ -33,7 +33,7 @@ function setup(commands: Provider["commands"] = () => []) {
   vi.mocked(patchJson).mockImplementation(async (_, body) => body)
   const harness = actionHarness({ source: "browser", commands })
   onTestFinished(harness.dispose)
-  return { ...harness, signIn, open }
+  return { ...harness, signIn, open, cache }
 }
 
 it("discovers global inventory 698–700, saves, toggles and clears only after confirmation", async () => {
@@ -63,6 +63,38 @@ it("discovers global inventory 698–700, saves, toggles and clears only after c
     await review.execute(true)
   })
   expect(recent.result.current).toEqual([])
+})
+
+it("rechecks plugin reservations for 698 and 699 while preserving the active shortcut", async () => {
+  const { cache, client, search, open } = setup()
+  const choice = { character: "a", enabled: true }
+  const [manage] = await search("Manage action shortcuts")
+  const pending = client.prepare(manage, choice)!
+  function reservations(keys: string[], shortcut = defaultShortcut) {
+    act(() => {
+      cache.setQueryData(["bootstrap"], { current_user: { id: 1, action_shortcut: shortcut, action_reserved_keys: keys } })
+    })
+  }
+  reservations(["a"])
+  await expect(pending.execute()).rejects.toThrow()
+  expect(currentShortcut(1)).toEqual(defaultShortcut)
+  reservations(["a"], choice)
+  expect(await screen.findByRole("alert")).toHaveTextContent("still opens Actions")
+  fireEvent.keyDown(window, { key: "a" })
+  expect(open).toHaveBeenCalledOnce()
+  await act(async () => {
+    await client.prepare((await search("Toggle action shortcuts"))[0])!.execute()
+  })
+  expect(currentShortcut(1)?.enabled).toBe(false)
+  await waitFor(() => expect(screen.getByRole("checkbox")).toBeDisabled())
+  expect((await search("Toggle action shortcuts"))[0].disabled).toBeTruthy()
+  const [blocked] = await search("Manage action shortcuts")
+  expect(() => client.prepare(blocked, choice)).toThrow(TypeError)
+  reservations([], { ...choice, enabled: false })
+  await act(async () => {
+    await client.prepare((await search("Toggle action shortcuts"))[0])!.execute()
+  })
+  expect(currentShortcut(1)).toEqual(choice)
 })
 
 it("keeps the saved binding after a failed write and never promotes a handoff or failure", async () => {

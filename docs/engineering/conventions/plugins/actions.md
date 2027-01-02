@@ -93,6 +93,11 @@ does not imply a rolled-back write.
 Declare `provides action_provider: "ActionLibrary::Loans"` in the manifest.
 Core classes under `app/services/actions/providers/*.rb` register on prepare.
 See the [executable provider](../../../../spec/fixtures/actions/library.rb).
+A provider can declare `RESERVED_SHORTCUTS` as an array of single characters
+to prevent new Actions bindings while its plugin is enabled. The plugin must
+yield to an existing enabled `current_user.action_shortcut` in its own key
+handlers and shortcut registrations, including when enabled after a save.
+
 Set `KEY = "loans"`. Both POST endpoints under `/api/v1/app/actions/` take
 `provider`, numeric `account`, `route`, optional `current` and `focus`, and
 `selection`. These are hints. Authorize from `context.user` on every read.

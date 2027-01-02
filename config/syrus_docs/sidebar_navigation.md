@@ -10,7 +10,11 @@ routes.
 In **Preferences → Manage action shortcuts**, pick **>** (the default),
 **!**, or a custom character. Enter the character your keyboard produces,
 including Shift if needed. Syrus reserves **G**, **/**, **?**, **N** and **P**
-for other shortcuts. **Disabled** keeps your chosen character for when you
+for other shortcuts. Enabled plugins can reserve additional keys. If you
+already use one for Actions, it keeps opening Actions. Once you disable it,
+choose a free character before turning it back on, or reset to **>**.
+
+**Disabled** keeps your chosen character for when you
 turn shortcuts back on. Reset restores **>** and enables it across your devices.
 
 Recent actions keeps up to eight distinct completed commands per account in

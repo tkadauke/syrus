@@ -10,6 +10,7 @@
     "save": "Compendium serva",
     "reset": "Ad > restitue",
     "invalid": "Unum signum visibile inscribe.",
+    "existing_conflict": "Haec clavis adhuc Actiones aperit. Extensio activa eadem clave utitur. Si hoc compendium inactivum feceris, aliam clavem eligere debebis ut id iterum actives.",
     "conflict": "Syrus hac clave iam utitur. Aliud signum elige.",
     "disabled": "Inactivum",
     "saved": "Compendium actionum servatum est ({{character}}).",

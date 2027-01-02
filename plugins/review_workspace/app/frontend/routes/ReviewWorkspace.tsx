@@ -1,3 +1,4 @@
+import type { BootstrapPayload } from "@app/api/bootstrap"
 import { fetchJobDetail, fetchJobTab, isApprovalRetryableError, postJobCommand, submitJobFeedback, type JobDetailPayload } from "@app/api/jobs"
 import { Button } from "@app/components/Button"
 import { CloseIcon } from "@app/components/CloseIcon"
@@ -917,6 +918,11 @@ function DecisionPanel({
 }) {
   const { t } = useT("review_workspace")
   const queryClient = useQueryClient()
+  // An existing Actions binding takes priority if Review is enabled later.
+  // Omit conflicting registrations before the capture listener can approve.
+  const { data: bootstrap } = useQuery<BootstrapPayload>({ queryKey: ["bootstrap"], enabled: false })
+  const binding = bootstrap?.current_user?.action_shortcut
+  const actionKey = binding?.enabled ? binding.character.toLowerCase() : undefined
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [feedback, setFeedback] = useState("")
   const [confirming, setConfirming] = useState(false)
@@ -966,6 +972,7 @@ function DecisionPanel({
     const shortcut = (event: KeyboardEvent) => {
       if (event.key !== "Escape" && (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)) return
       const key = event.key.toLowerCase()
+      if (key === actionKey) return
       if (!isDesktop && key === "a" && canApprove) setConfirming(true)
       if (!isDesktop && key === "f") setFeedbackOpen(true)
       if (key === "j") onMove(1)
@@ -981,7 +988,7 @@ function DecisionPanel({
     }
     window.addEventListener("keydown", shortcut)
     return () => window.removeEventListener("keydown", shortcut)
-  }, [canApprove, confirming, feedbackOpen, isDesktop, onEvidenceMove, onExit, onMove])
+  }, [actionKey, canApprove, confirming, feedbackOpen, isDesktop, onEvidenceMove, onExit, onMove])
   useEffect(() => {
     if (gestureIntent?.jobId !== job.id || !canApprove || handledGestureSequence.current === gestureIntent.sequence) return
     handledGestureSequence.current = gestureIntent.sequence
@@ -1006,9 +1013,9 @@ function DecisionPanel({
       </div>
       {isDesktop ? (
         <>
-          {canApprove && !approve.isPending ? <DecisionShortcut combo="a" description={t("approve")} onAction={requestApproval} /> : null}
-          <DecisionShortcut combo="f" description={t("feedback")} onAction={() => setFeedbackOpen(true)} />
-          <DecisionShortcut combo="d" description={t("defer")} onAction={onDefer} />
+          {actionKey !== "a" && canApprove && !approve.isPending ? <DecisionShortcut combo="a" description={t("approve")} onAction={requestApproval} /> : null}
+          {actionKey !== "f" ? <DecisionShortcut combo="f" description={t("feedback")} onAction={() => setFeedbackOpen(true)} /> : null}
+          {actionKey !== "d" ? <DecisionShortcut combo="d" description={t("defer")} onAction={onDefer} /> : null}
         </>
       ) : null}
       <div className={MOBILE_ACTION_BAR_CLASS}>
@@ -1018,14 +1025,14 @@ function DecisionPanel({
           onClick={isDesktop ? requestApproval : () => setConfirming(true)}
           variant="primary"
         >
-          {t(isDesktop ? "approve_shortcut" : "approve_mobile")}
+          {t(isDesktop && actionKey !== "a" ? "approve_shortcut" : isDesktop ? "approve" : "approve_mobile")}
         </Button>
         <Button aria-label={t("feedback")} className="w-full max-lg:order-3 max-lg:min-h-11" onClick={() => setFeedbackOpen(true)} variant="secondary">
-          <span className="max-lg:hidden">{t(isDesktop ? "feedback_shortcut" : "feedback")}</span>
+          <span className="max-lg:hidden">{t(isDesktop && actionKey !== "f" ? "feedback_shortcut" : "feedback")}</span>
           <FeedbackIcon className="hidden size-5 max-lg:block" />
         </Button>
         <Button aria-label={t("defer")} className="w-full max-lg:order-1 max-lg:min-h-11" onClick={onDefer} variant="secondary">
-          <span className="max-lg:hidden">{t(isDesktop ? "defer_shortcut" : "defer")}</span>
+          <span className="max-lg:hidden">{t(isDesktop && actionKey !== "d" ? "defer_shortcut" : "defer")}</span>
           <DeferToQueueEndIcon className="hidden size-5 max-lg:block" />
         </Button>
       </div>

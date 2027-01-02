@@ -10,6 +10,7 @@
     "save": "Tastenkürzel speichern",
     "reset": "Auf > zurücksetzen",
     "invalid": "Gib ein sichtbares Zeichen ein.",
+    "existing_conflict": "Diese Taste öffnet weiterhin Aktionen. Ein aktives Plugin verwendet sie ebenfalls. Wenn du das Tastenkürzel deaktivierst, musst du zum erneuten Aktivieren eine andere Taste wählen.",
     "conflict": "Syrus verwendet diese Taste bereits. Wähle ein anderes Zeichen.",
     "disabled": "Deaktiviert",
     "saved": "Tastenkürzel für Aktionen gespeichert ({{character}}).",

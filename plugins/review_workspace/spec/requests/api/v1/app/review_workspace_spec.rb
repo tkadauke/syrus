@@ -7,6 +7,32 @@ RSpec.describe "API: review workspace", type: :request do
 
   before { sign_in_as(user) unless RSpec.current_example.metadata[:skip_sign_in] }
 
+  it "reserves review keys only while enabled and allows disabling a preexisting binding" do
+    plugin = PluginRecord.find_by!(name: "review_workspace")
+    save = lambda do |expected, shortcut|
+      patch "/api/v1/app/actions/shortcut", params: { account: user.id, expected:, shortcut: }, as: :json
+    end
+    original = { character: ">", enabled: true }
+    custom = { character: "a", enabled: true }
+    plugin.update!(enabled: false)
+    save.call(original, custom)
+    expect(response).to have_http_status(:ok)
+
+    plugin.update!(enabled: true)
+    get "/api/v1/app/me"
+    expect(response.parsed_body.dig("current_user", "action_reserved_keys")).to include("a", "f", "d", "j", "k")
+    disabled = custom.merge(enabled: false)
+    save.call(custom, disabled)
+    expect(response).to have_http_status(:ok)
+    %w[a F d J k].each do |key|
+      save.call(disabled, custom.merge(character: key))
+      expect(response).to have_http_status(:bad_request)
+    end
+    plugin.update!(enabled: false)
+    save.call(disabled, custom)
+    expect(response).to have_http_status(:ok)
+  end
+
   it "uses the same eligible stack for the list and badge" do
     job = Factories.job_record(user:, repository:, state: "implemented", issue_title: "Review me", finished_at: 1.hour.ago)
 

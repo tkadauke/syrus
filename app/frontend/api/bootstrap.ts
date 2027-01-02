@@ -39,6 +39,7 @@ export type BootstrapPayload = {
     seen_tours?: string[]
     sidebar_nav_order?: string[]
     go_to_shortcuts_enabled?: boolean
+    action_reserved_keys?: string[]
     action_shortcut?: { character: string; enabled: boolean }
     sidebar_nav_hidden?: string[]
     mobile_chat_auto_hide_header?: boolean

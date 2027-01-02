@@ -9,14 +9,16 @@ module Api
           body = request.request_parameters
           return head :conflict unless body["account"] == user.id
           shortcut = body["shortcut"]
-          return head :bad_request unless ::Actions::Shortcut.valid?(shortcut)
 
-          saved = user.with_lock do
-            next false unless body["expected"] == ::Actions::Shortcut.for(user)
+          error = user.with_lock do
+            current = ::Actions::Shortcut.for(user)
+            next :conflict unless body["expected"] == current
+            next :bad_request unless ::Actions::Shortcut.valid?(shortcut, current:)
 
             user.update!(ui_preferences: user.ui_preferences.merge("action_shortcut" => shortcut))
+            nil
           end
-          return head :conflict unless saved
+          return head error if error
 
           render json: { shortcut: ::Actions::Shortcut.for(user) }
         end

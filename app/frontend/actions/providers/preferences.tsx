@@ -1,6 +1,6 @@
 import { GoToIcon } from "../../components/goto/icons"
 import i18n from "../../i18n"
-import { currentShortcut, parseShortcut, saveShortcut, type Shortcut } from "../preferences"
+import { currentPreferences, currentShortcut, parseShortcut, saveShortcut, shortcutError, type Shortcut } from "../preferences"
 import { clearRecentActions } from "../recent"
 import { adapter, type Provider } from "../types"
 
@@ -13,6 +13,7 @@ export default {
   commands({ account }) {
     const expected = currentShortcut(account)
     if (!expected) return []
+    const reserved = currentPreferences(account)?.action_reserved_keys ?? []
     const t = i18n.getFixedT(null, "settings", "action_preferences")
     const common = {
       group: t("group"),
@@ -36,7 +37,10 @@ export default {
         inventory: [698],
         label: t("manage"),
         flow: "picker",
-        prepare: adapter(parseShortcut, (_, choice) => update(choice))
+        prepare: adapter(
+          (input) => parseShortcut(input, expected, reserved),
+          (_, choice) => update(choice)
+        )
       },
       {
         ...common,
@@ -44,6 +48,7 @@ export default {
         inventory: [699],
         label: t("toggle"),
         flow: "direct",
+        eligible: () => common.eligible() && (!expected.enabled && shortcutError(expected.character, reserved) ? t("conflict") : true),
         prepare: () => () => update({ ...expected, enabled: !expected.enabled })
       },
       {

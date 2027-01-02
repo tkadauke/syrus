@@ -10,6 +10,7 @@
     "save": "Save shortcut",
     "reset": "Reset to >",
     "invalid": "Enter one visible character.",
+    "existing_conflict": "This key still opens Actions. An enabled plugin also uses it. If you disable this shortcut, you’ll need to choose another key to turn it back on.",
     "conflict": "That key is already used by Syrus. Choose another character.",
     "disabled": "Disabled",
     "saved": "Actions shortcut saved ({{character}}).",
