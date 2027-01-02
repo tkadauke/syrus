@@ -3,8 +3,8 @@
 Open **Actions** on the report you want to work with. Available commands depend
 on the enabled plugins, your permissions and the current report. Type to filter,
 use ↑ and ↓ to move between available rows, and press Enter to choose. A chevron
-opens another choice or a confirmation. Use the back arrow to return to your
-search or Escape to close the menu.
+opens another choice or a confirmation. Use the back arrow or Escape to return to your
+filtered search. Escape from the command list closes the menu.
 
 ## Spending Insights
 
