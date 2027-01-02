@@ -13,7 +13,8 @@ models:
       whole-monitor disable and extension through RuleService, the HTTP controller,
       and the MCP operation. The fixture also records every StepState.enabled?
       branch and every persisted Monitor#enabled? state, which the conformance spec
-      compares with the real readers.
+      compares with the real readers. A separate example checks approval and
+      rejection at the disable deadline. The generated sequences assume unexpired disables.
       Other edits that Diff also classifies as loosening (a changed expected value,
       a different path, an opaque script or schema assertion changed, a step replaced
       by another type, a longer poll deadline) are covered by spec/services/monitors/diff_spec.rb
@@ -97,7 +98,11 @@ models:
   - path: app/services/monitors/rule_service.rb
     owner: RuleService
     method: decide
-    sha: 23cda02eb7fdce55
+    sha: bf3797bcc50f704a
+  - path: app/models/monitors/monitor_version.rb
+    owner: MonitorVersion
+    method: disable_expired?
+    sha: db71b7462fc8ec07
   - path: app/models/monitors/monitor_version.rb
     owner: MonitorVersion
     method: usable_as_current?
