@@ -1,3 +1,5 @@
+import { adminSettingsFields } from "./adminSettingsFields"
+import { useSettingDestination } from "../components/settingsSearch/useSettingDestination"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { SectionHeading } from "../components/Heading"
 import type { FormEvent, ReactNode } from "react"
@@ -122,6 +124,7 @@ function SecretRow({ secret, onNotice }: { secret: ClearableSecret; onNotice: (m
 function SettingsForm({ payload, onNotice }: { payload: AdminSettingsPayload; onNotice: (message: string | null) => void }) {
   const { t } = useT("admin")
   const queryClient = useQueryClient()
+  useSettingDestination(adminSettingsFields)
   const [signupsOpen, setSignupsOpen] = useState(payload.settings.signups_open)
   const [uiEngagementTelemetryEnabled, setUiEngagementTelemetryEnabled] = useState(Boolean(payload.settings.ui_engagement_telemetry_enabled))
   const [gradeMaxIterations, setGradeMaxIterations] = useState(String(payload.settings.grade_max_iterations))
@@ -235,6 +238,7 @@ function SettingsForm({ payload, onNotice }: { payload: AdminSettingsPayload; on
     <form className="space-y-4 rounded border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 p-6" onSubmit={submit}>
       <Checkbox
         checked={signupsOpen}
+        id="admin-settings-signups-open"
         className="mt-1"
         label={
           <>
@@ -247,6 +251,7 @@ function SettingsForm({ payload, onNotice }: { payload: AdminSettingsPayload; on
 
       <Checkbox
         checked={uiEngagementTelemetryEnabled}
+        id="admin-settings-ui-engagement-telemetry"
         className="mt-1"
         label={
           <>
@@ -504,6 +509,7 @@ function SettingsForm({ payload, onNotice }: { payload: AdminSettingsPayload; on
 
       <Checkbox
         checked={showWorkUnitDebug}
+        id="admin-settings-show-work-unit-debug"
         className="mt-1"
         label={
           <>
@@ -551,6 +557,7 @@ function SettingsForm({ payload, onNotice }: { payload: AdminSettingsPayload; on
       >
         <Checkbox
           checked={workflowAdmissionControlEnabled}
+          id="admin-settings-workflow-admission-control"
           className="mt-1"
           label={
             <>

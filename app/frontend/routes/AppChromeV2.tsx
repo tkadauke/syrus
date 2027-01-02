@@ -37,7 +37,7 @@ import {
   storedSidebarWidth,
   withRoutePrefix
 } from "./appChromeV2/helpers"
-import { buildAdminNavItems, filterAdminNavItems, type AdminNavGroup, type MergedAdminNavItem } from "./appChromeV2/adminNav"
+import { buildAdminNavItems, adminSearchPages, type AdminNavGroup, type MergedAdminNavItem } from "./appChromeV2/adminNav"
 import { applySidebarNavHidden, applySidebarNavOrder, buildSidebarNavItems, sidebarNavItemActive } from "./appChromeV2/sidebarNav"
 import { RecentChatsSidebar } from "./appChromeV2/RecentChatsSidebar"
 import { ShortcutPreference, useShortcutPreference } from "../components/goto/shortcutPreference"
@@ -93,6 +93,8 @@ import { fetchSmartFolderNavigation, sidebarFolderQueryKey } from "../api/smartF
 import { fetchTheme, fetchThemePickerThemes } from "../api/themes"
 import { useT } from "../hooks/useT"
 import { BugIcon, BugReportButton, type BugReportButtonHandle } from "../components/BugReportButton"
+import { SettingsSearch } from "../components/settingsSearch/SettingsSearch"
+import type { SettingsPage } from "../components/settingsSearch/search"
 import { Input } from "../components/Input"
 import { BugReportContext } from "../lib/bugReportContext"
 import type { BugReportOpenOptions, BugReportOptionalAttachment } from "../lib/bugReportOptionalAttachments"
@@ -1509,12 +1511,9 @@ function AdminNav({
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false
   })
-  const [searchQuery, setSearchQuery] = useState("")
-
   const adminNavItems = useMemo(() => buildAdminNavItems(featureFlags, pluginPages.data?.pages || [], t), [featureFlags, pluginPages.data, t])
-  const { overviewItem, groups, ungroupedExtensions } = useMemo(() => filterAdminNavItems(adminNavItems, searchQuery), [adminNavItems, searchQuery])
-  const searching = searchQuery.trim().length > 0
-  const hasSearchResults = Boolean(overviewItem || groups.length > 0 || ungroupedExtensions.length > 0)
+  const { overviewItem, groups, ungroupedExtensions } = adminNavItems
+  const pages = useMemo(() => adminSearchPages(adminNavItems, t), [adminNavItems, t])
 
   return (
     <>
@@ -1524,7 +1523,7 @@ function AdminNav({
         className="hidden lg:block sticky top-0 h-screen w-48 shrink-0 overflow-y-auto border-r border-gray-200 bg-white px-2 py-3 dark:border-gray-800 dark:bg-gray-950"
         title={t("nav:admin_title")}
       >
-        <AdminNavSearch onChange={setSearchQuery} value={searchQuery} />
+        <SettingsSearch label={t("nav:admin_nav_search_label")} pages={pages} prefix={prefix} scope="admin" />
         {overviewItem && (
           <div className="mb-3">
             <AdminNavLink item={overviewItem} normalizedPath={normalizedPath} prefix={prefix} />
@@ -1550,7 +1549,6 @@ function AdminNav({
               </div>
             </section>
           )}
-          {searching && !hasSearchResults && <p className="px-2.5 text-sm text-gray-500 dark:text-gray-400">{t("nav:admin_nav_no_results")}</p>}
         </div>
       </nav>
       {/* Content area: mobile accordion above page content */}
@@ -1561,38 +1559,13 @@ function AdminNav({
             normalizedPath={normalizedPath}
             overviewItem={overviewItem}
             prefix={prefix}
-            searchQuery={searchQuery}
-            setSearchQuery={setSearchQuery}
+            pages={pages}
             ungroupedExtensions={ungroupedExtensions}
           />
         </div>
         {children}
       </div>
     </>
-  )
-}
-
-function AdminNavSearch({ onChange, value }: { onChange: (value: string) => void; value: string }) {
-  const { t } = useTranslation("nav")
-  const inputId = `${useId()}-admin-nav-search`
-
-  return (
-    <div className="mb-3 px-1">
-      <label className="sr-only" htmlFor={inputId}>
-        {t("admin_nav_search_label")}
-      </label>
-      <div className="relative">
-        <SearchIcon />
-        <Input
-          className="h-9 pl-8 text-sm"
-          id={inputId}
-          onChange={(event) => onChange(event.target.value)}
-          placeholder={t("admin_nav_search_placeholder")}
-          type="search"
-          value={value}
-        />
-      </div>
-    </div>
   )
 }
 
@@ -1610,21 +1583,17 @@ function AdminNavAccordion({
   normalizedPath,
   overviewItem,
   prefix,
-  searchQuery,
-  setSearchQuery,
+  pages,
   ungroupedExtensions
 }: {
   groups: Array<{ group: AdminNavGroup; items: MergedAdminNavItem[] }>
   normalizedPath: string
   overviewItem: MergedAdminNavItem | undefined
   prefix: string
-  searchQuery: string
-  setSearchQuery: (value: string) => void
+  pages: SettingsPage[]
   ungroupedExtensions: MergedAdminNavItem[]
 }) {
   const { t } = useTranslation(["admin", "nav"])
-  const searching = searchQuery.trim().length > 0
-  const hasSearchResults = Boolean(overviewItem || groups.length > 0 || ungroupedExtensions.length > 0)
   const activeGroupId = useMemo(
     () => groups.find(({ items }) => items.some((item) => item.paths.some((p) => adminNavItemActive(normalizedPath, p))))?.group.id ?? null,
     [groups, normalizedPath]
@@ -1632,22 +1601,18 @@ function AdminNavAccordion({
   const [expandedId, setExpandedId] = useState<string | null>(activeGroupId)
 
   useEffect(() => {
-    if (searching) return
     setExpandedId(activeGroupId)
-  }, [activeGroupId, searching])
+  }, [activeGroupId])
 
   return (
-    <div>
-      <div className="px-4 pt-2">
-        <AdminNavSearch onChange={setSearchQuery} value={searchQuery} />
-      </div>
+    <SettingsSearch inline label={t("nav:admin_nav_search_label")} pages={pages} prefix={prefix} scope="admin">
       {overviewItem && (
         <div className="px-4 py-2">
           <AdminNavLink item={overviewItem} normalizedPath={normalizedPath} prefix={prefix} />
         </div>
       )}
       {groups.map(({ group, items }) => {
-        const isExpanded = searching || expandedId === group.id
+        const isExpanded = expandedId === group.id
         const hasActive = items.some((item) => item.paths.some((p) => adminNavItemActive(normalizedPath, p)))
         return (
           <div className="border-t border-gray-100 dark:border-gray-800" key={group.id}>
@@ -1677,10 +1642,7 @@ function AdminNavAccordion({
           ))}
         </div>
       )}
-      {searching && !hasSearchResults && (
-        <p className="border-t border-gray-100 px-4 py-3 text-sm text-gray-500 dark:border-gray-800 dark:text-gray-400">{t("nav:admin_nav_no_results")}</p>
-      )}
-    </div>
+    </SettingsSearch>
   )
 }
 

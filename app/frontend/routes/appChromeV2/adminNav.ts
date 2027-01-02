@@ -1,3 +1,5 @@
+import type { SettingsPage } from "../../components/settingsSearch/search"
+import { adminSettingsFields } from "../adminSettingsFields"
 import type { AdminPluginPage } from "../../api/adminPluginPages"
 
 export type AdminNavGroup = {
@@ -164,15 +166,20 @@ export function buildAdminNavItems(
   return { overviewItem, groups, ungroupedExtensions }
 }
 
-export function filterAdminNavItems(navItems: AdminNavItems, query: string): AdminNavItems {
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  if (!normalizedQuery) return navItems
-
-  const matchesQuery = (item: MergedAdminNavItem) => item.label.toLocaleLowerCase().includes(normalizedQuery)
-
-  return {
-    overviewItem: navItems.overviewItem && matchesQuery(navItems.overviewItem) ? navItems.overviewItem : undefined,
-    groups: navItems.groups.map(({ group, items }) => ({ group, items: items.filter(matchesQuery) })).filter(({ items }) => items.length > 0),
-    ungroupedExtensions: navItems.ungroupedExtensions.filter(matchesQuery)
-  }
+export function adminSearchPages(nav: AdminNavItems, translate: (key: string) => string): SettingsPage[] {
+  const pages = [...(nav.overviewItem ? [nav.overviewItem] : []), ...nav.groups.flatMap((group) => group.items), ...nav.ungroupedExtensions]
+  return pages.map(({ id, label, to }) => ({
+    scope: "admin",
+    id,
+    label,
+    to,
+    ...(id === "settings" && {
+      aliases: [translate("settings.heading")],
+      fields: adminSettingsFields.map((field) => ({
+        id: field.id,
+        label: translate(field.labelKey),
+        aliases: [translate(`${field.labelKey}_alias`)]
+      }))
+    })
+  }))
 }

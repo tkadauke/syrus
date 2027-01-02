@@ -2,9 +2,12 @@ import { latestJsonRequest } from "../../../spec/support/jsonRequest"
 import { jsonResponse } from "../testSupport"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { MemoryRouter } from "react-router-dom"
+import { MemoryRouter, Routes, Route } from "react-router-dom"
 import { describe, expect, it, vi, afterEach } from "vitest"
 
+import { SettingsSearch } from "../components/settingsSearch/SettingsSearch"
+import { adminSearchPages, buildAdminNavItems } from "./appChromeV2/adminNav"
+import { useT } from "../hooks/useT"
 import { AdminSettings } from "./AdminSettings"
 
 function adminPayload(overrides: Record<string, unknown> = {}) {
@@ -290,5 +293,74 @@ describe("AdminSettings platform polling controls", () => {
 
     const telegram = await telegramSection()
     expect(telegram.queryByText(/Telegram polling/)).not.toBeInTheDocument()
+  })
+})
+
+function SearchFixture() {
+  const { t } = useT("admin")
+  const pages = adminSearchPages(buildAdminNavItems({}, [], t), t)
+  return (
+    <>
+      <SettingsSearch label="Find settings" scope="admin" prefix="/app-shell" pages={pages} />
+      <Routes>
+        <Route path="/app-shell/admin" element={<div />} />
+        <Route path="/app-shell/settings/edit" element={<AdminSettings />} />
+      </Routes>
+    </>
+  )
+}
+
+describe("App settings destinations", () => {
+  afterEach(() => vi.restoreAllMocks())
+  function open(path: string) {
+    vi.spyOn(window, "fetch").mockImplementation(() => Promise.resolve(jsonResponse(adminPayload())))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[path]}>
+          <SearchFixture />
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  }
+
+  it("jumps across prefixed routes with Enter and repeats the same jump without resetting edits", async () => {
+    open("/app-shell/admin")
+    const search = screen.getByRole("combobox", { name: "Find settings" })
+    fireEvent.change(search, { target: { value: "retention" } })
+    fireEvent.keyDown(search, { key: "ArrowUp" })
+    fireEvent.keyDown(search, { key: "Enter" })
+    const video = await screen.findByLabelText("Walkthrough video retention (days)")
+    await waitFor(() => expect(video.parentElement).toHaveFocus())
+    expect(search).toHaveValue("")
+    expect(video).toHaveValue(7)
+    fireEvent.change(video, { target: { value: "23" } })
+    search.focus()
+    fireEvent.change(search, { target: { value: "recording expiry" } })
+    fireEvent.click(screen.getByRole("option", { name: /Walkthrough video retention/ }))
+    await waitFor(() => expect(video.parentElement).toHaveFocus())
+    expect(video).toHaveValue(23)
+  })
+
+  it("waits for a directly linked form and keeps every field discoverable without indexing secrets or values", async () => {
+    open("/app-shell/settings/edit#admin-settings-video-retention")
+    const video = await screen.findByLabelText("Walkthrough video retention (days)")
+    await waitFor(() => expect(video.parentElement).toHaveFocus())
+    const search = screen.getByRole("combobox", { name: "Find settings" })
+    for (const control of video.closest("form")!.querySelectorAll("input,select")) {
+      const label = (control as HTMLInputElement).labels![0]
+      const name = label.querySelector("span.block")?.textContent ?? label.textContent
+      fireEvent.change(search, { target: { value: name } })
+      expect(within(screen.getByRole("listbox")).getByRole("option", { selected: true })).toHaveAttribute("href", "/app-shell/settings/edit#" + control.id)
+    }
+    for (const value of ["Gemini API key", "tkadauke/syrus", "How long uploaded walkthrough videos"]) {
+      fireEvent.change(search, { target: { value } })
+      expect(within(screen.getByRole("listbox")).queryByRole("option")).not.toBeInTheDocument()
+    }
+  })
+
+  it("ignores stale fragments", async () => {
+    open("/app-shell/settings/edit#admin-settings-missing")
+    await screen.findByLabelText("Walkthrough video retention (days)")
+    expect(document.body).toHaveFocus()
   })
 })
