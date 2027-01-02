@@ -837,6 +837,7 @@ la:
       messages:
         coworker_about_updated: "Textus de collega renovatus est."
         authorization_item_decided: "Iudicium permissionis servatum est."
+      unarchive: "ex archivo restituere"
       errors:
         shared_read_only: "Chat communicata solum legi possunt."
         unknown_user_id: "ID usoris ignota."
@@ -902,6 +903,7 @@ la:
         preview_mode_required: "Elige modum praemonstrationis staticum vel interactivum."
         source_relay_unavailable: "Source preview relay praesto non est."
         repository_file_not_found: "Fasciculus in Repository adiuncto inventus non est."
+        managed_archive: "Hoc colloquium cum parente suo in archivum conditur et restituitur."
         owner_action_required: "Solus dominus Chat potest hunc Chat %{action}."
         not_found: "Chat inventus non est."
         invalid_source_path: "Semita fasciculi source invalida est."

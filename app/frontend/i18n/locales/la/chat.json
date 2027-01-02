@@ -271,6 +271,8 @@
   "rename_chat_label": "Nomen colloquii",
   "save": "Servare",
   "unable_to_rename": "Colloquium renominari non potuit.",
+  "unarchive": "Ex archivo restituere",
+  "unable_to_unarchive": "Colloquium ex archivo restitui non potuit.",
   "archive": "Colloquium in archivum referre",
   "archive_chat_title": "Colloquium in archivum referre",
   "archive_confirm_body": "Hoc colloquium in archivum refert et spatium operis activum removet. Colloquium archivatum manet in indice cum colloquia archivata monstrantur.",

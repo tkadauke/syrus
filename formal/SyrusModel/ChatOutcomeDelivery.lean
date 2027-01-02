@@ -7,6 +7,9 @@ event-triggered turn, and the delivery/reconciliation operations in
 `ChatDeterministicEventDelivery`, `ChatTurnJob`, and the scoped-event retry and
 reconciler jobs.
 
+Only admitted flushes count toward visible output. A flush from a turn
+covered by the chat archive cutoff is discarded even after restoration.
+
 Proved for all delivery states and both orders of two competing turn
 finalizers: publication is idempotent by transition id; a failed callback
 publication is recovered for every meaningful transition inside the bounded

@@ -12,7 +12,7 @@ and a busy chat defers every wakeup until it clears. It is written by:
   (recording `current_turn_message_id`) and keeps it raised;
 * `ChatSession#end_turn_for!` / `fail_current_turn!`, which clear the claimed
   turn and lower the flag;
-* `ChatTurnJob#perform` ending *without* a claim: the chat is an MCP bridge,
+* `ChatTurnJob#perform` ending *without* a claim: the message was archived, the chat is an MCP bridge,
   `begin_turn_for!` refused the job, or an exception escaped before the claim
   and `discard_on StandardError` finished the job silently.
 
@@ -57,7 +57,7 @@ inductive Event
   | request (job : JobId)
   /-- `begin_turn_for!` succeeds for `job`. -/
   | claim (job : JobId)
-  /-- `job` ends without claiming: bridge chat, refused claim, or exception. -/
+  /-- `job` ends without claiming: archived message, bridge chat, refused claim, or exception. -/
   | exitUnclaimed (job : JobId)
   /-- Admission re-enqueues `job` as `next` and returns. -/
   | requeue (job next : JobId)

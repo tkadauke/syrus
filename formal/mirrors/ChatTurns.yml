@@ -65,8 +65,16 @@ models:
   mirrors:
   - path: app/models/chat_session.rb
     owner: ChatSession
+    method: restore_from_archive!
+    sha: 7ebf6c42d8001d3a
+  - path: app/models/chat_session.rb
+    owner: ChatSession
+    method: archived_turn?
+    sha: 8be6147e80605c9b
+  - path: app/models/chat_session.rb
+    owner: ChatSession
     method: begin_turn_for!
-    sha: 2e7c5627da330024
+    sha: cd551927e4620fa2
   - path: app/models/chat_session.rb
     owner: ChatSession
     method: end_turn_for!
@@ -98,11 +106,11 @@ models:
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: perform
-    sha: 68dfc111f02e629a
+    sha: 38f7a44f2186c2d5
   - path: app/jobs/chat_turn_job.rb
     owner: ChatTurnJob
     method: finalize_turn!
-    sha: 17a8cb93abf0b147
+    sha: 093710d29d01fffd
   - path: app/controllers/api/v1/app/chats_controller.rb
     owner: ChatsController
     method: enqueue_message

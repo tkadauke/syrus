@@ -1,4 +1,21 @@
 class Coworkers::BranchLifecycle
+  def self.repair_main_chats!
+    deleted = Syrus::Host::ChatSessions.where.not(deleted_at: nil)
+    Coworkers::Chat.where(role: "main", chat_session_id: deleted.select(:id)).find_each do |link|
+      coworker = link.coworker
+      next unless coworker
+
+      coworker.with_lock do
+        next unless coworker.state.in?(%w[active paused])
+
+        main = coworker.coworker_chats.find_by(id: link.id, role: "main")
+        next unless main && Syrus::Host::ChatSessions.restore_from_archive!(main.chat_session)
+
+        main.chat_session.chat_participants.where(user_id: coworker.owner_user_id).update_all(hidden_at: nil)
+      end
+    end
+  end
+
   def initialize(coworker, remote: nil, date: Date.current)
     @coworker = coworker
     @remote = remote || remote_for(coworker)
@@ -131,6 +148,7 @@ class Coworkers::BranchLifecycle
 
   def restore_chats!
     @coworker.coworker_chats.includes(:chat_session).find_each do |link|
+      Syrus::Host::ChatSessions.restore_from_archive!(link.chat_session) if link.main?
       link.chat_session.chat_participants.where(user_id: @coworker.owner_user_id).update_all(hidden_at: nil)
     end
   end

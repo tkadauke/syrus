@@ -1,5 +1,5 @@
-# Removes everything a deleted chat leaves behind outside the primary
-# DB transaction: the chat workspace directory, the per-chat agent
+# Removes everything a deleted chat leaves behind after the archive
+# transaction commits: the chat workspace directory, the per-chat agent
 # homes under agent_homes/chats/<id>/, and the FTS search-index rows.
 # This is local checkout state, not audit history, so it is purged even
 # though the ChatSession row itself is only soft-deleted (see
@@ -39,10 +39,13 @@ class ChatSessionCleanupJob < ApplicationJob
     return unless id&.positive?
     # Only clean up after chats that are actually gone or soft-deleted. A
     # live chat's workspace must never be deleted out from under it.
-    chat_session = ChatSession.find_by(id: id)
-    return if chat_session && !chat_session.deleted?
+    ChatSession.transaction do
+      # Serialize the check and purge with restore_from_archive!.
+      chat_session = ChatSession.lock.find_by(id: id)
+      next if chat_session && !chat_session.deleted?
 
-    ChatWorkspace.remove_artifacts_for_id!(id, recorded_workspace_path: recorded_workspace_path)
-    ChatMessageSearchIndex.delete_for_chat_session(id)
+      ChatWorkspace.remove_artifacts_for_id!(id, recorded_workspace_path: recorded_workspace_path)
+      ChatMessageSearchIndex.delete_for_chat_session(id)
+    end
   end
 end

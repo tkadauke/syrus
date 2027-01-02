@@ -44,7 +44,7 @@ class ChatTurnJob < ApplicationJob
       :attached_repository_documents,
       attached_epics: [ :repository, { jobs: :repository } ]
     ).find(chat_session_id)
-    return if chat.deleted?
+    return if chat.archived_turn?(user_message_id)
     # The external MCP client is this chat's agent. A card outcome or an
     # operator message here is for that client to read, not a turn for
     # Syrus's own chat agent to take.
@@ -154,13 +154,13 @@ class ChatTurnJob < ApplicationJob
     log_mcp_startup_stall!(result) if result
     flush_current_assistant_content!
     finalize_scoped_event_delivery!(result)
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     capture_session!(provider, result) if result && !ephemeral_agent_turn?
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     @chat.record_turn_usage!(result, agent_provider: provider.provider) if result
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     record_provider_success_evidence!(provider, result)
     update_coding_checkout_uncommitted_state!
@@ -232,7 +232,7 @@ class ChatTurnJob < ApplicationJob
 
   def finalize_turn!
     return unless @chat
-    if @chat.reload.deleted?
+    if @chat.reload.archived_turn?(@user_message.id)
       @chat.end_turn_for!(@user_message) if @user_message
       return
     end
@@ -258,7 +258,7 @@ class ChatTurnJob < ApplicationJob
     return unless chat_loop
 
     chat_loop.update!(turn_in_flight: false)
-    ChatLoopScheduler.schedule!(chat_loop) if chat_loop.active? && chat_loop.immediate? && !@chat.reload.deleted?
+    ChatLoopScheduler.schedule!(chat_loop) if chat_loop.active? && chat_loop.immediate? && !@chat.reload.archived_turn?(@user_message.id)
   end
 
   def goal_turn_termination_category
@@ -1080,7 +1080,7 @@ class ChatTurnJob < ApplicationJob
       return
     end
     return if @current_assistant_content.nil? || @current_assistant_content.empty?
-    if @chat.reload.deleted?
+    if @chat.reload.archived_turn?(@user_message.id)
       @current_assistant_content = []
       return
     end
@@ -1229,7 +1229,7 @@ class ChatTurnJob < ApplicationJob
 
     @last_stop_request_polled_at = Time.current unless force
     @chat.reload
-    if @chat.deleted?
+    if @chat.archived_turn?(@user_message.id)
       @cancelled = true
       @current_assistant_content = []
       return true
@@ -1257,7 +1257,7 @@ class ChatTurnJob < ApplicationJob
   end
 
   def create_message!(role, content)
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     @chat.messages.create!(role: role, content: content.stringify_keys, chat_scoped_event: @scoped_event)
   end
@@ -1403,7 +1403,7 @@ class ChatTurnJob < ApplicationJob
   end
 
   def capture_session!(provider, result)
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     capture = provider.session_capture(result)
     return unless capture
@@ -1467,7 +1467,7 @@ class ChatTurnJob < ApplicationJob
   end
 
   def touch_chat!
-    return if @chat.reload.deleted?
+    return if @chat.reload.archived_turn?(@user_message.id)
 
     @chat.update!(last_message_at: Time.current)
   end

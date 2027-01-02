@@ -570,6 +570,8 @@
   "rename_chat_label": "Chat name",
   "save": "Save",
   "unable_to_rename": "Unable to rename chat.",
+  "unarchive": "Unarchive",
+  "unable_to_unarchive": "Unable to unarchive chat.",
   "archive": "Archive Chat",
   "archive_chat_title": "Archive chat",
   "archive_confirm_body": "This archives the chat and removes its active workspace. The archived chat remains listed when archived chats are shown.",
